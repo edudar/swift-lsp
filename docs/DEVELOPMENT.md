@@ -62,7 +62,7 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 51 tests, including the dependency round trip. Contract stubs
+The Swift suite now has 53 tests, including the dependency round trip. Contract stubs
 were observed failing before implementation. Root CLI parsing/execution still exposes
 help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
 handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
@@ -273,3 +273,10 @@ selected developer directory, canonical server executable, and SHA-256 fingerpri
 of metadata plus server bytes. It uses Subprocess for selection/version commands.
 The real toolchain test runs in each CI lane; temporary fingerprint fixtures verify
 updates without changing the installed Xcode or user preferences.
+
+`SourceKitProcess.swift` owns the real server process and its connection. Cooperative
+caller operations run inside `withSession`; the session is valid only in that scope.
+The process uses its own session/process group, and cancellation tears down that group
+without targeting the caller. A shutdown event arms a bounded exit wait, so a server
+that ignores `exit` cannot keep the process scope open indefinitely. Real-process tests
+cover normal navigation/exit and reaping after operation errors or cancellation.

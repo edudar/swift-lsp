@@ -385,3 +385,14 @@ The bundled server has no `--version` option, so reuse does not depend on one. E
 metadata command has a 30-second deadline and bounded output. Executable hashing uses
 64 KiB reads outside coordinating actors. Tests cover stable fingerprints, binary and
 metadata changes, missing files, and the actual selected Xcode installation.
+
+### Owned SourceKit lifecycle
+
+`SourceKitProcess.withSession` now owns the selected executable, isolated child
+process group, initialization, UTF-16 negotiation, operation scope, shutdown, and
+exit. Shutdown requests and exit waits each have a five-second deadline; cancellation
+or failure tears down only the owned process group, with a graceful step followed by
+a forced kill. Caller operations use an initialized session without connection-close
+authority. The real navigation test now uses this production path; error/cancellation
+tests verify that the child has been reaped. This is the inner server lifetime, not
+yet the cross-command workspace worker or its Unix socket dispatch.

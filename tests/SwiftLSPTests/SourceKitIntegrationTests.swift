@@ -7,17 +7,6 @@ import Testing
 
 @testable import SwiftLSP
 
-private final class SourceKitTestClient: MessageHandler {
-  func handle(_ notification: some NotificationType) {}
-
-  func handle<Request: RequestType>(
-    _ request: Request, id: RequestID,
-    reply: @escaping @Sendable (LSPResult<Request.Response>) -> Void
-  ) {
-    reply(.failure(.unknown("Client did not advertise support for \(Request.method)")))
-  }
-}
-
 @Test
 func boundedRequestsNavigateRealSourceKitAndExitCleanly() async throws {
   let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
@@ -51,35 +40,11 @@ func boundedRequestsNavigateRealSourceKitAndExitCleanly() async throws {
 }
 
 private func navigateSourceKit(root: URL, source: URL, contents: String) async throws {
-  let input = Pipe()
-  let output = Pipe()
-  let connection = JSONRPCConnection(
-    name: "sourcekit-integration", protocol: .lspProtocol,
-    receiveFD: output.fileHandleForReading, sendFD: input.fileHandleForWriting)
-  let stderrLimit = 64 * 1024
-  let result = try await Subprocess.run(
-    .path("/usr/bin/xcrun"), arguments: ["sourcekit-lsp"],
-    input: .fileDescriptor(
-      FileDescriptor(rawValue: input.fileHandleForReading.fileDescriptor),
-      closeAfterSpawningProcess: false),
-    output: .fileDescriptor(
-      FileDescriptor(rawValue: output.fileHandleForWriting.fileDescriptor),
-      closeAfterSpawningProcess: false),
-    error: .string(limit: stderrLimit)
-  ) { _ in
-    try input.fileHandleForReading.close()
-    try output.fileHandleForWriting.close()
-    connection.start(receiveHandler: SourceKitTestClient())
-    defer { connection.close() }
-    let requests = LSPRequests(connection: connection)
-    let initialized = try await requests.send(
-      InitializeRequest(
-        processId: Int(ProcessInfo.processInfo.processIdentifier), rootURI: DocumentURI(root),
-        capabilities: ClientCapabilities(), workspaceFolders: nil))
-    #expect(initialized.capabilities.definitionProvider != nil)
-    connection.send(InitializedNotification())
+  let toolchain = try await SourceKitToolchain.resolve()
+  try await SourceKitProcess.withSession(workspace: root, toolchain: toolchain) { session in
+    #expect(session.capabilities.definitionProvider != nil)
     let document = TextDocumentIdentifier(DocumentURI(source))
-    connection.send(
+    session.notify(
       DidOpenTextDocumentNotification(
         textDocument: TextDocumentItem(
           uri: document.uri, language: .swift, version: 1, text: contents)))
@@ -87,7 +52,7 @@ private func navigateSourceKit(root: URL, source: URL, contents: String) async t
     let declaration = Position(line: 0, utf16index: 5)
     let repeatedQueries = 2
     for _ in 0..<repeatedQueries {
-      let response = try await requests.send(
+      let response = try await session.send(
         DefinitionRequest(textDocument: document, position: call))
       guard case .locations(let locations) = response else {
         Issue.record("Expected declaration locations")
@@ -98,9 +63,6 @@ private func navigateSourceKit(root: URL, source: URL, contents: String) async t
       #expect(returnedFile.resolvingSymlinksInPath() == source.resolvingSymlinksInPath())
       #expect(location.range.lowerBound == declaration)
     }
-    connection.send(DidCloseTextDocumentNotification(textDocument: document))
-    _ = try await requests.send(ShutdownRequest())
-    connection.send(ExitNotification())
+    session.notify(DidCloseTextDocumentNotification(textDocument: document))
   }
-  #expect(result.terminationStatus == .exited(0), "\(result.standardError)")
 }
