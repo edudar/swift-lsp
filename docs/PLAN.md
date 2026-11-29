@@ -321,3 +321,9 @@ the peer user. Cleanup checks device/inode/type before unlinking and leaves a re
 path intact. Real endpoint tests exchange and validate the full compatibility handshake,
 reject competing listeners, and verify cancellation cleanup. Workspace process
 bootstrap, dispatch, and automatic acquisition remain the next M1 layer.
+
+An owned SourceKit connection closing now interrupts the active operation scope.
+A real-process regression kills the fixture's server after a completed typed round
+trip and verifies explicit disconnection plus process reaping. User cancellation
+retains cancellation semantics. This prevents a background worker from continuing
+to wait or serve a stale initialized session after its server disappears.

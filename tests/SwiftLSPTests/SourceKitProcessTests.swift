@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import LanguageServerProtocol
 import Subprocess
 import SwiftLSPCore
 import Synchronization
@@ -104,5 +105,48 @@ func failedLaunchReturnsErrorWithoutStartingOperation() async throws {
         Issue.record("Failed launch started an operation")
       }
     }
+  }
+}
+
+@Test
+func crashedSourceKitInterruptsActiveSessionScope() async throws {
+  try await withEmptySourceKitWorkspace { root in
+    let toolchain = try await SourceKitToolchain.resolve()
+    let started = AsyncStream<Int32>.makeStream()
+    let idle = AsyncStream<Void>.makeStream()
+    let task = Task {
+      defer {
+        started.continuation.finish()
+        idle.continuation.finish()
+      }
+      try await SourceKitProcess.withSession(workspace: root, toolchain: toolchain) { session in
+        let source = root.appendingPathComponent("Source.swift")
+        let text = "func value() {}"
+        try text.write(to: source, atomically: true, encoding: .utf8)
+        let document = TextDocumentIdentifier(DocumentURI(source))
+        session.notify(
+          DidOpenTextDocumentNotification(
+            textDocument: TextDocumentItem(
+              uri: document.uri, language: .swift, version: 1, text: text)))
+        // Complete a round trip before killing the server, so startup writes have drained.
+        _ = try await session.send(DocumentSymbolRequest(textDocument: document))
+        started.continuation.yield(session.processIdentifier)
+        for await _ in idle.stream {}
+        try Task.checkCancellation()
+      }
+    }
+    defer { task.cancel() }
+    var events = started.stream.makeAsyncIterator()
+    guard let identifier = await events.next() else {
+      try await task.value
+      Issue.record("No server started")
+      return
+    }
+    try #require(kill(identifier, SIGKILL) == 0)
+    await #expect(throws: SourceKitProcessError.disconnected) { try await task.value }
+    let result = kill(identifier, 0)
+    let code = errno
+    #expect(result == -1)
+    #expect(code == ESRCH)
   }
 }

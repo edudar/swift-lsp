@@ -20,7 +20,8 @@ struct SourceKitSession: Sendable {
   }
 }
 
-enum SourceKitProcessError: Error {
+enum SourceKitProcessError: Error, Equatable {
+  case disconnected
   case exitTimedOut
   case terminated(String, String)
   case unsupportedPositionEncoding(String)
@@ -57,6 +58,30 @@ enum SourceKitProcess {
     }
   }
 
+  private static func perform<Value: Sendable>(
+    body: @escaping @Sendable () async throws -> Value,
+    disconnected: AsyncStream<Void>
+  ) async throws -> Value {
+    do {
+      return try await withThrowingTaskGroup(of: Value?.self) { group in
+        group.addTask { .some(try await body()) }
+        group.addTask {
+          for await _ in disconnected { throw SourceKitProcessError.disconnected }
+          try Task.checkCancellation()
+          throw SourceKitProcessError.disconnected
+        }
+        defer { group.cancelAll() }
+        while let result = try await group.next() {
+          if let value = result { return value }
+        }
+        throw CancellationError()
+      }
+    } catch {
+      try Task.checkCancellation()
+      throw error
+    }
+  }
+
   private static let shutdownDeadline: Duration = .seconds(5)
 
   private static func run<Value: Sendable>(
@@ -89,7 +114,11 @@ enum SourceKitProcess {
       let connection = JSONRPCConnection(
         name: "sourcekit", protocol: .lspProtocol,
         receiveFD: output.fileHandleForReading, sendFD: input.fileHandleForWriting)
-      connection.start(receiveHandler: SourceKitClient())
+      let disconnected = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+      connection.start(receiveHandler: SourceKitClient()) {
+        disconnected.continuation.yield(())
+        disconnected.continuation.finish()
+      }
       defer { connection.close() }
       let requests = LSPRequests(connection: connection)
       var capabilities = ClientCapabilities()
@@ -106,7 +135,8 @@ enum SourceKitProcess {
       let session = SourceKitSession(
         processIdentifier: execution.processIdentifier.value,
         capabilities: initialized.capabilities, connection: connection, requests: requests)
-      let value = try await body(session)
+      let value = try await perform(
+        body: { try await body(session) }, disconnected: disconnected.stream)
       _ = try await requests.send(ShutdownRequest(), timeout: shutdownDeadline)
       connection.send(ExitNotification())
       shutdown.yield(())
