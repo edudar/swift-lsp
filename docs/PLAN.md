@@ -161,9 +161,9 @@ compatible harness/server versions still open. M1 has started with the root Swif
 package, exact direct dependency pins, and a typed transport/subprocess integration
 test. Debug/release builds pass on the local Swift 6.4.2 compiler; the declared Swift
 6.2 compiler minimum and older-OS runtime matrix are not yet verified. Navigation and
-session worker implementation have not started. Core coordinate conversion, versioned
-outer success/failure contracts, exit mappings, and workspace/harness identity now
-have 17 passing Swift tests including the dependency round trip. Existing tests and fixtures can
+session workers are not implemented. Core contracts, command arguments, and session
+endpoint/acquisition boundaries now have 36 passing Swift tests including the dependency
+round trip. Existing tests and fixtures can
 inform release acceptance tests; prototype code is reused only after an explicit
 architecture decision. M2 indexed navigation has not started.
 
@@ -200,3 +200,9 @@ boundary component, not a running session. Directory selection, socket binding,
 concurrent acquisition, worker identity/compatibility handshakes, and lifecycle handling
 remain in M1. Callers must use a trusted parent and workers must compare full identities
 before reuse. No plugin behaviour changes yet.
+
+Startup work can now be serialized with a nonblocking, harness-scoped acquisition
+lock. Seven further tests cover contention, release after success/failure, independent
+harnesses, and unsafe lock files. Lock files retain their inode across acquisitions;
+only the descriptor lifetime carries ownership. Automatic retries, startup handshakes,
+and worker-process crash/cleanup tests remain pending.

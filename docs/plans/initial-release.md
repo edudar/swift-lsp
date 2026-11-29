@@ -317,3 +317,9 @@ boundary component, not a running session. Directory selection, socket binding,
 concurrent acquisition, worker identity/compatibility handshakes, and lifecycle handling
 remain in M1. Callers must use a trusted parent and workers must compare full identities
 before reuse. No plugin behaviour changes yet.
+
+Startup work can now be serialized with a nonblocking, harness-scoped acquisition
+lock. Seven further tests cover contention, release after success/failure, independent
+harnesses, and unsafe lock files. Lock files retain their inode across acquisitions;
+only the descriptor lifetime carries ownership. Automatic retries, startup handshakes,
+and worker-process crash/cleanup tests remain pending.

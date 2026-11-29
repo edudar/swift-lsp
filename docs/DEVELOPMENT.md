@@ -62,7 +62,7 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 29 tests, including the dependency round trip. Contract stubs
+The Swift suite now has 36 tests, including the dependency round trip. Contract stubs
 were observed failing before implementation. Root CLI parsing/execution still exposes
 help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
 handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
@@ -191,3 +191,12 @@ directories and final-component symlinks are rejected without changing permissio
 The caller must supply a directory under a trusted parent; runtime directory selection
 and socket binding are not implemented yet. Future workers must verify the full
 session identity during the handshake, independently of the shortened address hash.
+
+`SessionAcquisition.swift` serializes startup work with a nonblocking `flock` on a
+separate mode-0600 file. Contention is an explicit error; the caller will decide how
+to retry once startup dispatch exists. Descriptors close on both success and thrown
+startup errors, releasing ownership. Lock files stay in place to avoid splitting
+contenders across different inodes. Symlinks, hard links, non-regular files, and public
+permissions are rejected. Tests exercise separate open descriptors, successful reuse,
+error cleanup, and independent harness acquisition; worker-process startup/crash tests
+remain pending. This component does not yet launch SourceKit-LSP or bind a socket.
