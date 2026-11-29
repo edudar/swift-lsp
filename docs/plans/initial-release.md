@@ -367,3 +367,12 @@ passed: macOS 15.8.2 and 26.7.2 with Xcode 26.2 / Swift 6.2.3, and macOS 27.0.1 
 Xcode 27.2 / Swift 6.4.2. Each build lane passed 42 tests including real SourceKit
 navigation. The macOS 27 release binary passed help/version execution on all three
 runtimes. See DEVELOPMENT.md for the exact matrix and remaining release checks.
+
+### Session compatibility contract
+
+Session reuse now has a Codable handshake that compares the full canonical workspace
+and harness identity, wire protocol version, exact client version, and SourceKit
+identity (developer directory, executable path, and executable fingerprint). Each mismatch
+is explicit; a matching address hash is insufficient. Paths and toolchain metadata
+are resolved at the I/O boundary. This pure contract does not yet connect to or replace
+a worker. Tests cover decoded wire messages and every compared field.

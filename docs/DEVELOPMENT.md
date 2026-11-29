@@ -262,3 +262,8 @@ Each test suite included the real SourceKit definition round trip. The same unsi
 macOS 27 release artifact also passed help/version execution on all three runtimes.
 This verifies the listed OS/toolchain combinations and startup across the support
 matrix; installed navigation commands, signing, and harness distribution remain M1 work.
+
+`SwiftLSPCore/SessionHandshake.swift` defines the versioned reuse handshake. Its wire
+fixture checks all identity and compatibility fields, including future protocol-version
+rejection. The OS boundary must resolve paths and actual selected toolchain metadata
+before constructing a handshake; the pure core does not inspect the environment.
