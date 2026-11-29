@@ -137,7 +137,7 @@ server failure, and cancellation without corrupting later requests.
 
 ### Prototype verification carried forward from M0
 
-Version 0.0.5 is an uncommitted prototype snapshot, not an M1 release artifact. The verification layers differ:
+Version 0.0.5 is the recorded M0 prototype snapshot, not an M1 release artifact. The verification layers differ:
 
 | Check | Result |
 | --- | --- |
@@ -171,7 +171,7 @@ Prototype follow-up and release inputs:
 - Translate useful acceptance cases to the chosen release implementation; the Python
   test count is not evidence that the release client is complete.
 - Keep prototype and release work distinguishable in the review and commit sequence.
-  No additional commits were authorized by the continued experimentation instruction.
+  M0 is committed separately from future release implementation.
 
 ## M2: indexed navigation (P1)
 
