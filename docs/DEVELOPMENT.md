@@ -62,7 +62,7 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 42 tests, including the dependency round trip. Contract stubs
+The Swift suite now has 51 tests, including the dependency round trip. Contract stubs
 were observed failing before implementation. Root CLI parsing/execution still exposes
 help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
 handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
@@ -267,3 +267,9 @@ matrix; installed navigation commands, signing, and harness distribution remain 
 fixture checks all identity and compatibility fields, including future protocol-version
 rejection. The OS boundary must resolve paths and actual selected toolchain metadata
 before constructing a handshake; the pure core does not inspect the environment.
+
+`SourceKitToolchain.resolve()` runs on the concurrent executor and captures the
+selected developer directory, canonical server executable, and SHA-256 fingerprint
+of metadata plus server bytes. It uses Subprocess for selection/version commands.
+The real toolchain test runs in each CI lane; temporary fingerprint fixtures verify
+updates without changing the installed Xcode or user preferences.

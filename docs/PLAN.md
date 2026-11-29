@@ -259,3 +259,12 @@ identity (developer directory, executable path, and executable fingerprint). Eac
 is explicit; a matching address hash is insufficient. Paths and toolchain metadata
 are resolved at the I/O boundary. This pure contract does not yet connect to or replace
 a worker. Tests cover decoded wire messages and every compared field.
+
+### Selected toolchain resolution
+
+The I/O boundary resolves `xcode-select -p` and `xcrun --find sourcekit-lsp`, then
+fingerprints the server bytes together with Xcode build and Swift compiler metadata.
+The bundled server has no `--version` option, so reuse does not depend on one. Each
+metadata command has a 30-second deadline and bounded output. Executable hashing uses
+64 KiB reads outside coordinating actors. Tests cover stable fingerprints, binary and
+metadata changes, missing files, and the actual selected Xcode installation.
