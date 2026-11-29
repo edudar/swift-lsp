@@ -279,3 +279,9 @@ a forced kill. Caller operations use an initialized session without connection-c
 authority. The real navigation test now uses this production path; error/cancellation
 tests verify that the child has been reaped. This is the inner server lifetime, not
 yet the cross-command workspace worker or its Unix socket dispatch.
+
+CI now exposes environment verification, lint, debug build, tests, release build,
+and release inspection as separate steps with individual timeouts. The local script
+still runs all phases by default; an optional third argument selects one phase. This
+keeps logs and exit behavior consistent while identifying the phase of a slow or
+stalled remote job. No test or OS lane is skipped.

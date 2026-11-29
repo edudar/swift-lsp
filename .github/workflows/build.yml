@@ -36,15 +36,30 @@ jobs:
             swift: '6.4'
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      EXPECTED_OS: ${{ matrix.os }}
+      EXPECTED_SWIFT: ${{ matrix.swift }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Lint, build, test, and inspect release
-        env:
-          EXPECTED_OS: ${{ matrix.os }}
-          EXPECTED_SWIFT: ${{ matrix.swift }}
-        run: bash scripts/ci/check.sh "$EXPECTED_OS" "$EXPECTED_SWIFT"
+      - name: Verify selected environment
+        timeout-minutes: 2
+        run: bash scripts/ci/check.sh "$EXPECTED_OS" "$EXPECTED_SWIFT" environment
+      - name: Lint Swift sources
+        timeout-minutes: 2
+        run: bash scripts/ci/check.sh "$EXPECTED_OS" "$EXPECTED_SWIFT" lint
+      - name: Build debug executable
+        timeout-minutes: 10
+        run: bash scripts/ci/check.sh "$EXPECTED_OS" "$EXPECTED_SWIFT" debug
+      - name: Run Swift and real SourceKit tests
+        timeout-minutes: 5
+        run: bash scripts/ci/check.sh "$EXPECTED_OS" "$EXPECTED_SWIFT" tests
+      - name: Build release executable
+        timeout-minutes: 10
+        run: bash scripts/ci/check.sh "$EXPECTED_OS" "$EXPECTED_SWIFT" release
+      - name: Inspect and smoke-test release
+        timeout-minutes: 2
+        run: bash scripts/ci/check.sh "$EXPECTED_OS" "$EXPECTED_SWIFT" inspect
       - name: Upload release binary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

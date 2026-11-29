@@ -280,3 +280,9 @@ The process uses its own session/process group, and cancellation tears down that
 without targeting the caller. A shutdown event arms a bounded exit wait, so a server
 that ignores `exit` cannot keep the process scope open indefinitely. Real-process tests
 cover normal navigation/exit and reaping after operation errors or cancellation.
+
+CI now exposes environment verification, lint, debug build, tests, release build,
+and release inspection as separate steps with individual timeouts. The local script
+still runs all phases by default; an optional third argument selects one phase. This
+keeps logs and exit behavior consistent while identifying the phase of a slow or
+stalled remote job. No test or OS lane is skipped.
