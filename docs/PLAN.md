@@ -295,3 +295,13 @@ The cancellation test's startup-event stream now finishes on every task exit. A
 missing-server regression previously hung because no started event could arrive; it
 now closes the stream and exposes the original startup error. This changes test
 synchronization, not server failure policy or required integration coverage.
+
+### Private worker frames
+
+Worker communication now has four-byte big-endian length prefixes and an 8 MiB
+frame limit. Empty or oversize frames fail explicitly before body allocation. Raw
+Unix socket I/O uses nonblocking descriptors, absolute per-frame deadlines, same-user
+peer credentials, and SIGPIPE suppression. Cancellation is scoped to the calling
+connection; blocking polls run on a Dispatch queue outside coordinating actors.
+Real socket-pair tests cover framing, limits, EOF, broken peers, and cancellation.
+Listener binding, full handshake exchange, and workspace worker dispatch follow.
