@@ -1,6 +1,6 @@
 # Initial release: semantic Swift navigation
 
-Status: M0 complete. M1 release design pending; release implementation has not started.
+Status: M0 complete. M1 design approved; implementation starts with dependency/platform confirmation.
 
 ## Context and outcome
 
@@ -80,24 +80,35 @@ extensions and their verification are recorded below as evidence, not M1 deliver
 
 ## M1: release foundation and document navigation (P1)
 
-This milestone is release implementation, not another proof of concept. Start with
-an architecture review covering:
+This milestone is release implementation, not another proof of concept. The following
+direction is approved; compatibility checks and detailed contracts are implementation
+work, not another round of design approval:
 
-- Distribution: self-contained executable versus an explicitly required interpreter;
-  installation, updates, removal, signing requirements, and offline use.
-- Runtime: compare suitable implementations against that distribution contract,
-  protocol-library availability, process handling, maintainability, and testability.
-  Neither Swift nor Python is selected merely because it was used earlier.
-- Support: declare minimum macOS, toolchain, CPU architecture, and harness versions.
+- Distribution: bundle the same arm64 executable with each plugin. Define installation,
+  updates, removal, signing requirements, and offline use; no first-run compilation.
+- Runtime: implement the release client in Swift, as selected by the maintainer.
+  Review protocol-library options and subprocess handling against the distribution,
+  maintainability, and testability requirements. The approved evaluation candidates
+  are swift-argument-parser, swift-tools-protocols, and swift-subprocess, now selected
+  as the dependency combination. Review released
+  versions, transitive dependencies, and API integration before selecting pins.
+- Support: Swift 6.2 build baseline; development on macOS 27; Apple silicon binaries
+  with a macOS 15 deployment target and validation on macOS 15, 26, and 27. Select
+  compatible harness and Xcode/SourceKit-LSP versions for that runtime matrix.
 - Interface: specify command names, position semantics, output/error schema, exit
   statuses, cancellation, and capability/status reporting. The prototype's repeated
   benchmark queries are not the user-facing release command contract.
-- Session ownership: choose invocation-scoped or persistent operation based on expected
-  real-workspace use, including index preparation, state isolation, and cleanup.
+- Session ownership: reuse is scoped to project/workspace and isolated by harness.
+  Files are documents within a session, and task boundaries do not end it. Implement
+  automatic acquisition, idle expiry, crash recovery, and update behaviour using
+  PLAN.md; Codex and Antigravity must retain separate language-server sessions.
 - Verification: establish build/lint/test commands and CI for the chosen runtime now,
   including installed-artifact tests and both harness smoke checks.
 
-Record the reviewed decisions in PLAN.md before implementing the release client.
+Swift, platform support, dependency families, bundled binaries, reusable sessions, and
+CLI direction are settled in PLAN.md D1, D2, D6, D8, D9, and D10. The lifecycle
+and command-contract direction is also approved. Record tested dependency versions
+and compatibility results as implementation proceeds.
 Evaluate existing prototype code against them; keep useful fixtures and behavioural
 acceptance cases without treating the prototype implementation as the default.
 
@@ -238,11 +249,31 @@ Keep each commit within AGENTS.md limits; do not commit interface stubs or faili
 Stop after each logical change for review unless the maintainer authorizes a batch.
 Commit and push only when explicitly requested.
 
-## Open decisions for review
+## M1 implementation sequence
 
-- M0 chose CLI-backed skills; reassess MCP if permission or discovery friction warrants it.
-- Is a read-only SwiftPM first release sufficient before standalone Xcode projects?
-- Which toolchain and harness versions should the first release promise to support?
-- Choose release runtime and distribution before M1 implementation. Python remains a
-  prototype choice, not a release dependency.
-- Choose release session ownership; the small-fixture benchmark does not settle it.
+1. Establish the Swift package and build/lint/test workflow. Resolve compatible released
+   versions of Argument Parser, Tools Protocols, and Subprocess; verify their APIs fit
+   together and the package builds with a macOS 15 deployment target. Record exact
+   pins and transitive dependencies. Confirm Swift 6.2 compatibility independently of
+   the newer local compiler before claiming that baseline is tested.
+2. Define the command and versioned result/error types, then write failing contract
+   tests. Implement subcommands, explicit position conversion, exit codes, cancellation,
+   and status reporting against the reviewed signatures.
+3. Implement automatically acquired workspace/harness sessions over private local
+   communication. Test concurrent starts, document synchronization, independent request
+   cancellation, idle expiry, interruption, crashes, and incompatible client/toolchain
+   replacement. Keep the owner and cleanup boundaries explicit.
+4. Implement definitions, hover, and document symbols against real SourceKit-LSP.
+   Carry forward behavioural fixture cases, not an assumption of Python code parity.
+5. Build the installed arm64 artifact, bundle it with both plugins, and run installed
+   binary and model-driven smoke checks. Establish the macOS 15/26/27 matrix and record
+   the actual harness and Xcode/server versions tested. Do not claim unrun checks.
+
+Each step is split into independently verified changes under AGENTS.md commit limits.
+Package version selection, OS/server compatibility, CI, signing, installation, and
+updates are work inside M1. They do not require reopening settled design decisions.
+If a check invalidates a requirement or forces a material behaviour change, present
+that concrete finding for review.
+
+The initial release remains read-only and SwiftPM-focused. Xcode project support and
+other deferred scope do not block starting M1.

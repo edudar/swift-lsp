@@ -1,6 +1,6 @@
 # Swift LSP
 
-Status: M0 complete. M1 release design pending; release implementation has not started.
+Status: M0 complete. M1 design approved; dependency/platform confirmation is the first implementation step.
 
 ## 1. Purpose
 
@@ -11,43 +11,104 @@ MCP available for project builds, tests, previews, debugging, and device operati
 This is an independent developer tool. Consumer projects must not acquire runtime
 dependencies on it or need source changes to use it.
 
-## 2. Proposed decisions
+## 2. Decisions and remaining proposals
 
 M0 established feasibility, not a release architecture. The proposals below guide
-release design; runtime and distribution need an explicit decision before M1 code.
+release design. Swift, platform support, bundled binaries, the dependency families,
+workspace sessions isolated by harness, automatic acquisition, lifecycle policy, and
+CLI direction are approved. Exact library versions and the tested server/harness matrix
+are implementation validation tasks, not additional design gates.
 
 | ID | Proposal | Reason |
 | --- | --- | --- |
-| D1 | One client implementation shared by both plugins; release language undecided. | Avoid duplicate protocol and workspace logic. |
-| D2 | Start with local macOS development using the selected Xcode toolchain. | Establish a working support baseline before promising other platforms. |
+| D1 | One Swift client implementation shared by both plugins. | Maintainer-selected release language; shared protocol and workspace logic. |
+| D2 | Develop on this machine using a Swift 6.2 build baseline and macOS 27; distribute for macOS 15, 26, and 27 on Apple silicon. | Keep development requirements separate from supported runtime platforms. |
 | D3 | Use CLI-backed skills initially; defer MCP unless workflow evidence calls for it. | Choose the interface using real harness behaviour. |
 | D4 | First release exposes read-only navigation. | Bound scope and establish trustworthy results before adding edits. |
 | D5 | First supported build context is a SwiftPM package root. | Avoid coupling the first release to Xcode build-setting discovery. |
-| D6 | Select release session ownership using real workspace requirements and measurements. | The prototype lifecycle is evidence, not an inherited release contract. |
+| D6 | Scope reusable sessions to a project/workspace and isolate them by harness. | Codex and Antigravity accessing the same project must not share a language-server session. |
 | D7 | Separate readiness failures from successful empty results. | Avoid reporting incomplete searches as evidence of no references. |
-| D8 | Add no external dependencies until their need and scope are reviewed. | Keep dependencies inspectable without prematurely committing to custom protocol code. |
+| D8 | Use Argument Parser, Tools Protocols, and Subprocess; evaluate and pin compatible released versions. | Maintainer-approved dependency combination; exact versions and integration remain to be verified. |
+| D9 | Bundle the same versioned arm64 binary with each harness plugin. | Keep installation and updates aligned with each plugin; accept duplicate binaries. |
+| D10 | Use conventional subcommands, JSON by default, a versioned result contract, and one requested operation per command. | Agent-facing CLI with optional readable output; benchmark repetition stays separate. |
 
 Codex and Antigravity plugin manifests do not currently document Claude Code's
 `lspServers` integration. A plugin therefore needs executable runtime support: a
 CLI invoked through a skill, or tools exposed by a bundled MCP server. A plugin
 manifest alone cannot supply native harness LSP support.
 
+### Build and runtime support
+
+- Implementation/build baseline: Swift 6.2, using Swift 6 strict concurrency. A newer
+  installed compiler does not raise the declared minimum by itself.
+- Development host: the maintainer's macOS 27 machine.
+- Distribution: Apple silicon (`arm64`), deployment target macOS 15, with release
+  validation on macOS 15, 26, and 27. Intel and other platforms are outside initial scope.
+- Evaluate the approved libraries' released versions, transitive dependencies, API
+  availability, and transport/subprocess integration before selecting package pins.
+  The library families are approved; exact versions and linked products still need
+  compatibility review.
+- Build-toolchain requirements are separate from the user's installed SourceKit-LSP.
+  Declare and test compatible Xcode/server versions on each supported OS. A binary
+  built on macOS 27 must not depend on newer runtime APIs unavailable on macOS 15.
+
 ## 3. Shape
 
 ```text
-Codex plugin --------+
-                    +--> shared client runtime --> SourceKit-LSP --> workspace
-Antigravity plugin -+
+Codex plugin ------> client session A --> SourceKit-LSP A --+
+                                                          +--> workspace
+Antigravity plugin -> client session B --> SourceKit-LSP B --+
 ```
 
 Plugin packaging supplies installation, discovery, and usage guidance. The client runtime
 owns JSON-RPC transport, LSP lifecycle, document versions, capabilities, and result
 normalization. Keep that logic independent of the CLI or optional MCP entry point.
-Choose release runtime and packaging at the start of M1; add module boundaries only
+Define the Swift runtime dependencies and packaging at the start of M1; add module boundaries only
 when current code needs them.
 
-Session reuse must not imply that both harnesses share one mutable server process.
-Prefer independently owned sessions initially; cross-harness sharing is deferred.
+Both plugins use the same client implementation, with separate session state and
+SourceKit-LSP processes. No mutable session is shared between harnesses.
+
+### Workspace sessions and lifecycle
+
+The selected ownership boundary is the canonical project/workspace plus harness
+identity. Source files are documents within that session, not separate sessions.
+Tasks can reuse the same workspace session; task completion does not define its end.
+
+- Codex plus workspace A and Antigravity plus workspace A are distinct sessions.
+- Different workspaces in one harness are distinct sessions.
+- Bind each session to its selected toolchain and client version. Reuse requires
+  compatibility; workspace equality alone must not attach to incompatible state.
+- Source changes on disk remain visible to both harnesses. Each session independently
+  synchronizes its documents before queries; session isolation is not file isolation.
+
+Approved lifecycle:
+
+- A query identifies workspace and harness, with the CLI finding or starting the
+  matching session. This avoids making the model retain a session ID across tasks.
+- Keep explicit inspection and idempotent stop commands for diagnostics and control.
+- Expire idle sessions independently of the model or harness shutdown hooks. Use
+  named, configurable limits; select defaults through tests and measurements. Do not
+  expire a session underneath active work without a defined drain/cancellation path.
+- Report crashed, expired, and incompatible sessions explicitly. Replace incompatible
+  sessions explicitly, without silently reusing stale state.
+- Use private local communication. Serialize document synchronization within a session;
+  correlate requests and cancel them individually. One caller must not kill another
+  caller's work. Test concurrent callers and shutdown races.
+
+A private Unix-domain socket is the implementation direction for local communication;
+no network listener is needed. Idle defaults, exact error cases, and restart mechanics
+are implementation details to specify and test within the approved policy. Escalate
+only if validation requires a material change to the agreed behaviour.
+
+### CLI contract
+
+Use definition, hover, symbols, and status subcommands, with JSON as the default and
+optional readable output. Each invocation requests one operation. Use one-based
+Unicode-scalar input coordinates and normalize output coordinates consistently with
+explicit encoding metadata. LSP wire coordinates remain internal. Define versioned
+result/error types, stable exit codes, explicit incomplete/truncated outcomes, and
+stderr diagnostics before implementing the commands; cover the contract with tests.
 
 ## 4. Milestones
 
@@ -82,8 +143,10 @@ failure tests. Those extensions were incorrectly counted as M1 progress. They re
 M0 evidence: 22 tests passed and installed copies were checked directly, with the
 recorded limits on model-driven Antigravity verification.
 
-No release runtime, distribution contract, or supported version matrix has been
-selected. M1 release implementation has not started. Existing tests and fixtures can
+Swift is selected for the release client. The build baseline is Swift 6.2; runtime
+support is macOS 15, 26, and 27 on Apple silicon. Each plugin bundles the binary.
+Argument Parser, Tools Protocols, and Subprocess are selected, with version pins and
+compatible harness/server versions still open. M1 release implementation has not started. Existing tests and fixtures can
 inform release acceptance tests; prototype code is reused only after an explicit
 architecture decision. M2 indexed navigation has not started.
 

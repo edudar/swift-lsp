@@ -1,7 +1,21 @@
 # Development
 
 These instructions reproduce the M0 prototype. They do not define the release build,
-dependencies, support policy, or CLI contract. M1 will establish those explicitly.
+dependencies, support policy, or CLI contract. M1 will establish those explicitly
+for the selected Swift release implementation.
+
+## M1 baseline
+
+The release build baseline is Swift 6.2; development is on macOS 27. Distribution
+targets Apple silicon and macOS 15, 26, and 27, with a macOS 15 deployment target.
+Release checks must cover all three OS versions. Compiler requirements and compatible
+installed SourceKit-LSP versions are separate parts of the support contract.
+
+The approved library evaluation candidates are swift-argument-parser,
+swift-tools-protocols, and swift-subprocess. Exact versions and products are not yet
+selected. The commands below still reproduce M0, not the future Swift build.
+
+## M0 reproduction
 
 The experimental runtime is Python with standard-library dependencies only. There is
 no compiled Swift intermediary, MCP server, or persistent background service.
