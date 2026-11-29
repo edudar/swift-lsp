@@ -1,0 +1,108 @@
+name: Swift build and compatibility
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swift-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: macOS ${{ matrix.os }} / Xcode ${{ matrix.xcode }} / arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: '15'
+            runner: macos-15
+            xcode: '26.0.1'
+            swift: '6.2'
+          - os: '26'
+            runner: macos-26
+            xcode: '26.2'
+            swift: '6.2'
+          - os: '27'
+            runner: xcode-27
+            xcode: '27.2'
+            swift: '6.4'
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Lint, build, test, and inspect release
+        env:
+          EXPECTED_OS: ${{ matrix.os }}
+          EXPECTED_SWIFT: ${{ matrix.swift }}
+        run: bash scripts/ci/check.sh "$EXPECTED_OS" "$EXPECTED_SWIFT"
+      - name: Upload release binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: swift-lsp-macos-${{ matrix.os }}-arm64
+          path: .build/ci-artifact/swift-lsp
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload verification logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: logs-macos-${{ matrix.os }}
+          path: .build/ci-logs/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Summarize build
+        if: always()
+        env:
+          BUILD_STATUS: ${{ job.status }}
+          MATRIX_OS: ${{ matrix.os }}
+        run: |
+          echo "### macOS $MATRIX_OS: $BUILD_STATUS" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f .build/ci-logs/environment.log ]]; then
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            cat .build/ci-logs/environment.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  runtime:
+    name: macOS 27 artifact on macOS ${{ matrix.os }} / arm64
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: '15'
+            runner: macos-15
+          - os: '26'
+            runner: macos-26
+          - os: '27'
+            runner: xcode-27
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: swift-lsp-macos-27-arm64
+          path: artifact
+      - name: Run the same release binary on each supported OS
+        env:
+          EXPECTED_OS: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(sw_vers -productVersion | cut -d. -f1)" = "$EXPECTED_OS"
+          test "$(uname -m)" = arm64
+          chmod +x artifact/swift-lsp
+          shasum -a 256 artifact/swift-lsp
+          artifact/swift-lsp --help
+          artifact/swift-lsp --version
+          echo "Release help/version passed on macOS $EXPECTED_OS (arm64)." >> "$GITHUB_STEP_SUMMARY"

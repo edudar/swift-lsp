@@ -37,8 +37,8 @@ Checks passed with Swift 6.4.2 / Xcode 27.2 on macOS 27.2. The release binary re
 arm64 and minimum OS 15.0, and its help/version commands run. Its inspected load
 commands contain system library paths rather than build-machine toolchain paths.
 Swift 6.2 compiler execution and macOS 15/26 runtime checks have not run: only the
-current Xcode installation is available locally. CI and the older-OS matrix remain
-M1 work; no compatibility claim is made for checks that have not run.
+current Xcode installation is available locally. The CI matrix below now covers those
+checks; compatibility is established only by its actual results.
 
 The release CLI currently provides help/version only. Navigation commands, reusable
 sessions, real-server Swift tests, signed packaging, and harness smoke checks remain
@@ -116,8 +116,8 @@ sandbox settings or disable approvals to make a test pass.
 
 The skill-creator validator could not run under the system Python because PyYAML is
 not installed. No dependency was added just for that check. Native plugin validation,
-installation, and model-driven skill loading were tested instead. There is no CI or
-external Python lint configuration yet; syntax and tests are the current checks.
+installation, and model-driven skill loading were tested instead. There is no external Python lint configuration; syntax and tests are the current
+M0 checks. The Swift CI workflow does not run or install the Python prototype.
 
 ## Manual navigation
 
@@ -200,3 +200,28 @@ contenders across different inodes. Symlinks, hard links, non-regular files, and
 permissions are rejected. Tests exercise separate open descriptors, successful reuse,
 error cleanup, and independent harness acquisition; worker-process startup/crash tests
 remain pending. This component does not yet launch SourceKit-LSP or bind a socket.
+
+## GitHub Actions
+
+`build.yml` runs on main pushes, pull requests, and manual dispatch. Matrix jobs do
+not fail fast: each OS reports its own result. All runners are Apple Silicon.
+
+| Runtime | Runner | Selected Xcode | Expected Swift series |
+| --- | --- | --- | --- |
+| macOS 15 | `macos-15` | 26.0.1 | 6.2 |
+| macOS 26 | `macos-26` | 26.2 | 6.2 |
+| macOS 27 | `xcode-27` | 27.2 | 6.4 |
+
+Runner labels and installed Xcodes were checked against the official
+[image inventory](https://github.com/actions/runner-images). Jobs verify actual OS,
+architecture, and compiler series instead of trusting the label. Image changes that
+remove a selected Xcode fail explicitly. The actionlint configuration recognizes the
+new hosted `xcode-27` label, absent from actionlint 1.7.12's built-in list.
+
+`bash scripts/ci/check.sh 27 6.4` runs the same lint, debug build, Swift tests, release
+build, binary inspection, and help/version checks locally on the development machine.
+It preserves the resolved dependency graph and retains per-check logs. Actions uploads
+logs and unsigned release binaries for 14 days. A second matrix downloads the macOS 27
+artifact and runs that identical binary on all three OS versions. These smoke checks
+prove help/version startup; real Swift navigation and installed harness coverage remain
+pending. CI jobs have bounded timeouts and read-only repository permissions.

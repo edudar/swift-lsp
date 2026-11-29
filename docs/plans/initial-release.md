@@ -323,3 +323,13 @@ lock. Seven further tests cover contention, release after success/failure, indep
 harnesses, and unsafe lock files. Lock files retain their inode across acquisitions;
 only the descriptor lifetime carries ownership. Automatic retries, startup handshakes,
 and worker-process crash/cleanup tests remain pending.
+
+### Supported-version CI
+
+GitHub Actions now defines independent arm64 build/test jobs for macOS 15 with
+Xcode 26.0.1, macOS 26 with Xcode 26.2, and macOS 27 with Xcode 27.2. The first two
+check the Swift 6.2 series; the development lane checks 6.4. Each runs strict lint,
+debug/release builds, Swift tests, binary metadata inspection, and help/version smoke
+checks. A dependent runtime matrix runs the macOS 27 binary unchanged on all supported
+OS versions. Logs and binaries are retained as artifacts. Remote results, rather than
+workflow existence, establish compatibility; no remote pass is claimed before execution.
