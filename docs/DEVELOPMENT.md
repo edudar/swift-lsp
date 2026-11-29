@@ -41,7 +41,7 @@ current Xcode installation is available locally. The CI matrix below now covers 
 checks; compatibility is established only by its actual results.
 
 The release CLI currently provides help/version only. Navigation commands, reusable
-sessions, real-server Swift tests, signed packaging, and harness smoke checks remain
+sessions, signed packaging, and harness smoke checks remain
 later M1 changes. The plugin package below still contains the M0 Python prototype.
 
 ### Release contract foundation
@@ -62,7 +62,7 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 41 tests, including the dependency round trip. Contract stubs
+The Swift suite now has 42 tests, including the dependency round trip. Contract stubs
 were observed failing before implementation. Root CLI parsing/execution still exposes
 help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
 handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
@@ -223,8 +223,8 @@ build, binary inspection, and help/version checks locally on the development mac
 It preserves the resolved dependency graph and retains per-check logs. Actions uploads
 logs and unsigned release binaries for 14 days. A second matrix downloads the macOS 27
 artifact and runs that identical binary on all three OS versions. These smoke checks
-prove help/version startup; real Swift navigation and installed harness coverage remain
-pending. CI jobs have bounded timeouts and read-only repository permissions.
+prove help/version startup; installed binary navigation and harness coverage remain
+pending. The Swift suite also exercises real SourceKit navigation internally. CI jobs have bounded timeouts and read-only repository permissions.
 
 `LSPRequests.swift` owns typed request continuations, deadlines, and cancellation in
 one actor. Peer tests use request/notification streams for synchronization; immediate
@@ -239,3 +239,11 @@ and macOS 15 deployment target built successfully in the Xcode 26.2 lane. The ma
 the macOS 15 runtime target. The macOS 27 lane passed independently. No dependency
 fork or lowered support requirement was introduced; the revised macOS 15 lane still
 requires its own remote result.
+
+`SourceKitIntegrationTests.swift` creates an isolated SwiftPM workspace, launches the
+selected Xcode's SourceKit-LSP with Subprocess, initializes a typed Tools Protocols
+connection, opens the source, and resolves a call twice through `LSPRequests`. It checks
+the declaration position, physical file identity, unchanged source, and exit code zero
+after shutdown/exit. The child operation has a 60-second outer deadline in addition
+to individual request deadlines. Missing or denied SourceKit services fail visibly.
+This test runs with `swift test` in every build lane; no harness installation is involved.

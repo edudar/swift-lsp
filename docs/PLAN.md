@@ -235,3 +235,12 @@ and macOS 15 deployment target built successfully in the Xcode 26.2 lane. The ma
 the macOS 15 runtime target. The macOS 27 lane passed independently. No dependency
 fork or lowered support requirement was introduced; the revised macOS 15 lane still
 requires its own remote result.
+
+### Real SourceKit request verification
+
+The Swift suite now has 42 tests, including a real selected-toolchain SourceKit-LSP
+process. An isolated SwiftPM fixture initializes, opens a document, resolves the same
+call twice through the bounded request actor, and shuts down with exit code zero.
+Declaration positions, physical file identity, source preservation, and temporary
+workspace cleanup are checked. The full local CI script passes with this test included.
+Navigation CLI dispatch, workspace workers, and installed harness checks remain pending.
