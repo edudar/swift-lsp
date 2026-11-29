@@ -1,6 +1,6 @@
 # Initial release: semantic Swift navigation
 
-Status: initial direction accepted; M0 not started.
+Status: M0 complete. M1 release design pending; release implementation has not started.
 
 ## Context and outcome
 
@@ -13,8 +13,9 @@ The first release lets either harness inspect types, resolve definitions, list f
 symbols, and find indexed references, implementations, and workspace symbols in a
 SwiftPM fixture package. No consumer source or project configuration is changed.
 
-The starting direction is recorded in [PLAN.md](../PLAN.md). The first experiment settles the
-interface and process model before broad implementation.
+The starting direction is recorded in [PLAN.md](../PLAN.md). M0 establishes feasibility.
+M1 selects and implements the release architecture; prototype conveniences do not
+become release decisions by default.
 
 ## M0: prove the integration path (P1)
 
@@ -36,13 +37,71 @@ not inferred from a valid plugin manifest.
 
 Decision gate: prefer CLI plus skill guidance if it is reliable and usable. Choose a
 bundled MCP interface if structured tool discovery or process ownership materially
-improves the result. Both options retain the same LSP implementation. Implementation language is also an
-M0 decision; the experiment may use a script without a compiled Swift intermediary. A long-lived
-CLI service, if needed, requires its own lifecycle design before implementation.
+improves the result. Both options retain the same LSP implementation. Implementation
+language was an experiment choice, not a release decision. The prototype uses a
+script without a compiled Swift intermediary. A long-lived CLI service, if needed, requires its own lifecycle
+design before implementation.
 
-## M1: reliable document navigation (P1)
+### M0 results and decisions
 
-Expose hover, definition, and document symbols through the chosen interface.
+- Codex CLI 0.172.0 installed the package from the local marketplace into an isolated
+  temporary profile, loaded the skill, invoked its helper, and resolved the fixture.
+- Antigravity installed the package from a local directory, loaded the skill, invoked
+  its helper, and resolved the fixture. The initial inventory reported 1.2.13; the
+  final installed version is 1.5.20. Both were observed during this workstream.
+- Xcode 27.2 (27B52), Apple Swift 6.4.2, arm64 macOS 27.2, and Python 3.9.6 formed
+  the tested runtime baseline. Other versions are not yet a support promise.
+- Both definition lookups returned line 1, UTF-16 character 5 (readable column 6),
+  twice in one session, with server exit code 0. Both fixture sources were unchanged.
+- Both harnesses initially encountered SourceKit service denials under Seatbelt.
+  Normal approval-path reruns succeeded. No sandbox configuration was changed.
+- Earlier attempts hit account quotas. Retrying later allowed the actual trials;
+  quota failures were not counted as successful checks.
+
+Five sequential fresh-server invocations of the same temporary fixture measured:
+
+| Measurement | Median seconds |
+| --- | --- |
+| Initialize | 0.5874 |
+| First definition query | 0.0818 |
+| Repeated query in that session | 0.0091 |
+
+These are tiny-fixture measurements with potentially warm filesystem/package caches,
+not large-project latency claims. Harness reasoning and permission time are excluded.
+
+Feasibility conclusions: installed skills can invoke a shared SourceKit-LSP client;
+a compiled Swift intermediary and MCP layer are not required to prove that workflow.
+Python and one server per command were prototype choices. These trials did not
+compare release languages, distribution models, or large-project session strategies.
+Permission friction is a release concern, particularly for unattended CLI use.
+
+M0 acceptance is satisfied for definition lookup in both harnesses. Later prototype
+extensions and their verification are recorded below as evidence, not M1 delivery.
+
+## M1: release foundation and document navigation (P1)
+
+This milestone is release implementation, not another proof of concept. Start with
+an architecture review covering:
+
+- Distribution: self-contained executable versus an explicitly required interpreter;
+  installation, updates, removal, signing requirements, and offline use.
+- Runtime: compare suitable implementations against that distribution contract,
+  protocol-library availability, process handling, maintainability, and testability.
+  Neither Swift nor Python is selected merely because it was used earlier.
+- Support: declare minimum macOS, toolchain, CPU architecture, and harness versions.
+- Interface: specify command names, position semantics, output/error schema, exit
+  statuses, cancellation, and capability/status reporting. The prototype's repeated
+  benchmark queries are not the user-facing release command contract.
+- Session ownership: choose invocation-scoped or persistent operation based on expected
+  real-workspace use, including index preparation, state isolation, and cleanup.
+- Verification: establish build/lint/test commands and CI for the chosen runtime now,
+  including installed-artifact tests and both harness smoke checks.
+
+Record the reviewed decisions in PLAN.md before implementing the release client.
+Evaluate existing prototype code against them; keep useful fixtures and behavioural
+acceptance cases without treating the prototype implementation as the default.
+
+Deliver installable plugin packages with hover, definition, and document symbols.
 Illustrative CLI shape, not a frozen command contract:
 
 ```text
@@ -70,9 +129,49 @@ swift-lsp symbols --workspace <package-root> --file <path>
   unsupported response for unimplemented server requests. Document expected cache and
   build-artifact writes separately from source mutations.
 
-Acceptance: deterministic protocol tests and real-server tests resolve overloaded and
+Acceptance: the chosen release artifact installs cleanly and performs the operations
+through both harnesses on the declared baseline. Deterministic protocol tests and
+real-server tests resolve overloaded and
 same-named symbols correctly, preserve Unicode positions, and handle invalid inputs,
 server failure, and cancellation without corrupting later requests.
+
+### Prototype verification carried forward from M0
+
+Version 0.0.5 is an uncommitted prototype snapshot, not an M1 release artifact. The verification layers differ:
+
+| Check | Result |
+| --- | --- |
+| Real-server and deterministic protocol suite | 22 tests passed after final code changes. |
+| Codex model-driven plugin trial | Definition, hover, and symbols passed on 0.0.3. |
+| Antigravity model-driven plugin trial | Definition and hover passed on 0.0.2; symbols hit a permission denial. |
+| Final Antigravity model-driven retry | Blocked by account quota before any tool invocation. |
+| Final installed 0.0.5 script in both package locations | Navigation and status checks passed; installed bytes matched source. |
+| Native Antigravity package validation | Passed; optional logo absent. |
+| Skill-creator validator | Not run successfully: system Python lacks PyYAML. |
+
+Direct installed-script checks are not substitutes for model-driven harness checks.
+Codex and Antigravity discovered the skill and invoked its actual packaged runtime;
+final runtime changes then received the direct checks and test suite above. A later
+successful harness verification is still needed for the final snapshot.
+
+The tests cover Unicode conversion, overload resolution, empty files, malformed and
+fragmented frames, coalesced responses, request deadlines under notifications,
+cancellation, edit rejection, unsolicited registration rejection, bounded stderr,
+blocked stdin, explicit server exit, source-change refusal, and process cleanup.
+No wall-clock sleep or performance pass/fail threshold is used.
+
+Cleanup removed the temporary Antigravity plugin, isolated Codex profile and auth-file
+reference, and both disposable harness workspaces. Other installed plugins were left
+alone. Both fixture sources were checked unchanged before removal.
+
+Prototype follow-up and release inputs:
+
+- Preserve the failed, denied, and quota-blocked cases as operational evidence.
+- Verify interruption cleanup and adversarial peer behaviour in the release client.
+- Translate useful acceptance cases to the chosen release implementation; the Python
+  test count is not evidence that the release client is complete.
+- Keep prototype and release work distinguishable in the review and commit sequence.
+  No additional commits were authorized by the continued experimentation instruction.
 
 ## M2: indexed navigation (P1)
 
@@ -92,9 +191,9 @@ Acceptance: references and implementations cross fixture target boundaries; a co
 workspace, unavailable dependency, stale index, unsupported feature, and empty result
 each produce distinguishable outcomes where the server supplies enough evidence.
 
-## M3: package both integrations (P1)
+## M3: release qualification of both integrations (P1)
 
-- Package the same executable for Codex and Antigravity with their respective manifests.
+- Qualify the release artifact already packaged for both harnesses in M1.
   Pin and document the harness versions actually tested.
 - Include concise skills explaining when to query symbols and how to interpret errors,
   readiness, and truncated results. Describe limitations relative to native LSP support.
@@ -130,9 +229,9 @@ Keep each commit within AGENTS.md limits; do not commit interface stubs or faili
 | Order | Group | Required evidence |
 | --- | --- | --- |
 | 1 | Planning documents | Review of scope and M0 gate. |
-| 2 | Runtime and protocol foundation | Language-neutral spike; deterministic transport tests. |
-| 3 | Definition vertical slice and M0 experiment | Real lookup from both harnesses; interface decision. |
-| 4 | Lifecycle, synchronization, and document queries | M1 failure cases and real-server navigation. |
+| 2 | M0 feasibility evidence | Prototype, fixture, plugin trials, and measured findings. |
+| 3 | M1 release architecture | Reviewed runtime, distribution, support, and command contracts. |
+| 4 | Release runtime and navigation | Build/CI, installed packages, protocol tests, and both harness checks. |
 | 5 | Index readiness and cross-target queries | M2 acceptance checks. |
 | 6 | Plugin packaging, documentation, and release checks | Clean-install smoke checks in both harnesses. |
 
@@ -141,8 +240,9 @@ Commit and push only when explicitly requested.
 
 ## Open decisions for review
 
-- Is CLI-first with an evidence-based MCP fallback the desired M0 direction?
+- M0 chose CLI-backed skills; reassess MCP if permission or discovery friction warrants it.
 - Is a read-only SwiftPM first release sufficient before standalone Xcode projects?
 - Which toolchain and harness versions should the first release promise to support?
-- After M0, choose cold invocations versus persistent sessions and review dependency
-  proposals against the demonstrated requirements.
+- Choose release runtime and distribution before M1 implementation. Python remains a
+  prototype choice, not a release dependency.
+- Choose release session ownership; the small-fixture benchmark does not settle it.
