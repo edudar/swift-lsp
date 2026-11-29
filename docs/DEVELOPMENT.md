@@ -1,19 +1,72 @@
 # Development
 
-These instructions reproduce the M0 prototype. They do not define the release build,
-dependencies, support policy, or CLI contract. M1 will establish those explicitly
-for the selected Swift release implementation.
+## M1 Swift foundation
 
-## M1 baseline
+The root Swift package uses tools version 6.2, Swift 6 language mode, and a macOS 15
+minimum deployment target. Develop on macOS 27; distribution remains arm64-only for
+macOS 15, 26, and 27. Do not infer runtime compatibility from the deployment flag alone.
 
-The release build baseline is Swift 6.2; development is on macOS 27. Distribution
-targets Apple silicon and macOS 15, 26, and 27, with a macOS 15 deployment target.
-Release checks must cover all three OS versions. Compiler requirements and compatible
-installed SourceKit-LSP versions are separate parts of the support contract.
+| Package | Selected version | Role |
+| --- | --- | --- |
+| swift-argument-parser | 1.8.2 | CLI parsing |
+| swift-tools-protocols | 0.0.10 | LSP models and transport |
+| swift-subprocess | 1.0.2 | Process execution |
+| swift-system | 1.9.0 | Resolved transitive dependency of Subprocess |
 
-The approved library evaluation candidates are swift-argument-parser,
-swift-tools-protocols, and swift-subprocess. Exact versions and products are not yet
-selected. The commands below still reproduce M0, not the future Swift build.
+Direct versions are exact in Package.swift; Package.resolved records all revisions.
+Tools Protocols declares a formatter-only main-branch dependency, but SwiftPM did not
+include it in this resolved graph. No upstream code or manifest was patched.
+
+Run the current Swift checks:
+
+```bash
+swift format lint --strict --recursive Package.swift Sources tests/SwiftLSPTests
+swift build
+swift test
+swift build -c release
+swift run swift-lsp --help
+swift run swift-lsp --version
+```
+
+`tests/SwiftLSPTests/` is an explicit SwiftPM target alongside the Python M0 tests.
+Its integration test sends a typed LSP request through Tools Protocols transport,
+using Subprocess-owned pipes and an echo process, then verifies clean process exit.
+This proves the library boundary, not semantic navigation against SourceKit-LSP.
+
+Checks passed with Swift 6.4.2 / Xcode 27.2 on macOS 27.2. The release binary reports
+arm64 and minimum OS 15.0, and its help/version commands run. Its inspected load
+commands contain system library paths rather than build-machine toolchain paths.
+Swift 6.2 compiler execution and macOS 15/26 runtime checks have not run: only the
+current Xcode installation is available locally. CI and the older-OS matrix remain
+M1 work; no compatibility claim is made for checks that have not run.
+
+The release CLI currently provides help/version only. Navigation commands, reusable
+sessions, real-server Swift tests, signed packaging, and harness smoke checks remain
+later M1 changes. The plugin package below still contains the M0 Python prototype.
+
+### Release contract foundation
+
+`Sources/SwiftLSPCore/` owns pure, package-visible value types without importing
+Foundation, Argument Parser, or LSP modules. The CLI target depends on this core.
+
+- Public coordinates are one-based Unicode scalars. Conversion to/from zero-based
+  UTF-16 rejects invalid columns, missing lines, and surrogate interiors. LF, CRLF,
+  CR, empty documents, and end-of-line positions are covered by Swift tests.
+- Success envelopes carry `schemaVersion: 1`, `coordinateBase: 1`,
+  `positionEncoding: "unicode-scalar"`, an operation, coverage, and typed `data`.
+  Coverage is explicitly complete, incomplete, or truncated.
+- Failure envelopes carry an operation and `error` with machine code and message,
+  without a success payload. Exit mappings are invalid input 2, unavailable session 3,
+  server failure 4, unsupported feature 5, and cancellation 130; success is 0.
+- Logical session identity contains canonical workspace and harness. Canonicalization
+  occurs at the future I/O boundary; compatibility with a toolchain/worker version is
+  a separate check before reuse. The identity type does not start a process.
+
+The Swift suite now has 21 tests, including the dependency round trip. Contract stubs
+were observed failing before implementation. Root CLI parsing/execution still exposes
+help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
+handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
+Generated SwiftPM workspace/user state is ignored rather than committed.
 
 ## M0 reproduction
 

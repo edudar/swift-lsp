@@ -1,6 +1,6 @@
 # Swift LSP
 
-Status: M0 complete. M1 design approved; dependency/platform confirmation is the first implementation step.
+Status: M0 complete. M1 in progress: Swift package and dependency foundation ready for review.
 
 ## 1. Purpose
 
@@ -110,6 +110,17 @@ explicit encoding metadata. LSP wire coordinates remain internal. Define version
 result/error types, stable exit codes, explicit incomplete/truncated outcomes, and
 stderr diagnostics before implementing the commands; cover the contract with tests.
 
+### Source layout
+
+| Target | Responsibility | Dependencies |
+| --- | --- | --- |
+| SwiftLSPCore | Coordinate semantics, outer result/error contracts, logical session identity | Swift standard library |
+| SwiftLSP | CLI and the future process/session I/O boundary | Core, Argument Parser, Tools Protocols, Subprocess |
+| SwiftLSPTests | Pure contract tests and transport/process integration | Core and CLI dependencies |
+
+The core does not canonicalize filesystem paths or acquire sessions. These effects
+belong at the outer boundary. Its types are package-visible, not a public library API.
+
 ## 4. Milestones
 
 | Priority | Milestone | Usable outcome |
@@ -146,7 +157,13 @@ recorded limits on model-driven Antigravity verification.
 Swift is selected for the release client. The build baseline is Swift 6.2; runtime
 support is macOS 15, 26, and 27 on Apple silicon. Each plugin bundles the binary.
 Argument Parser, Tools Protocols, and Subprocess are selected, with version pins and
-compatible harness/server versions still open. M1 release implementation has not started. Existing tests and fixtures can
+compatible harness/server versions still open. M1 has started with the root Swift
+package, exact direct dependency pins, and a typed transport/subprocess integration
+test. Debug/release builds pass on the local Swift 6.4.2 compiler; the declared Swift
+6.2 compiler minimum and older-OS runtime matrix are not yet verified. Navigation and
+session worker implementation have not started. Core coordinate conversion, versioned
+outer success/failure contracts, exit mappings, and workspace/harness identity now
+have 17 passing Swift tests including the dependency round trip. Existing tests and fixtures can
 inform release acceptance tests; prototype code is reused only after an explicit
 architecture decision. M2 indexed navigation has not started.
 
@@ -163,3 +180,13 @@ release design gates, and remaining work.
 
 Recheck harness manifests and installed toolchain capabilities during M0. These
 external interfaces can change independently of this project.
+
+### Command argument boundary progress
+
+Document arguments now parse workspace, harness, source path, and one-based position
+into a typed request. Workspace paths must be absolute; source paths are resolved
+relative to that workspace, standardized, and symlink-resolved before containment is
+checked. Unknown harnesses, non-positive positions, and escaping paths are rejected.
+This boundary does not yet verify file existence or execute a session request. It is
+not registered as a working navigation subcommand until dispatch exists. Filesystem
+canonicalization belongs on the future I/O boundary, not the pure core.

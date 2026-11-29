@@ -1,6 +1,6 @@
 # Initial release: semantic Swift navigation
 
-Status: M0 complete. M1 design approved; implementation starts with dependency/platform confirmation.
+Status: M0 complete. M1 in progress; package/dependency foundation implemented, uncommitted.
 
 ## Context and outcome
 
@@ -146,6 +146,26 @@ real-server tests resolve overloaded and
 same-named symbols correctly, preserve Unicode positions, and handle invalid inputs,
 server failure, and cancellation without corrupting later requests.
 
+### M1 foundation progress
+
+- Root Swift 6.2 package with a macOS 15 deployment target and a help/version CLI.
+- Exact direct pins: Argument Parser 1.8.2, Tools Protocols 0.0.10, Subprocess 1.0.2;
+  the resolved transitive package is Swift System 1.9.0.
+- The typed request/reply test confirms Tools Protocols transport can communicate
+  through Subprocess pipes and exit cleanly. No custom framing adapter was needed.
+- Strict Swift formatting, debug build, one Swift Testing test, and release build pass.
+  All 22 Python M0 tests still pass independently.
+- Release help/version smoke checks pass; binary metadata reports arm64 and minimum
+  macOS 15.0. These are not execution tests on macOS 15 or 26.
+- The installed compiler is Swift 6.4.2. Swift 6.2 execution, older-OS checks, CI,
+  production navigation, sessions, and final plugin packaging remain unverified or
+  unimplemented.
+- The next contract slice now defines a framework-independent core for coordinates,
+  outer result/error envelopes, exit mappings, and workspace/harness identity. Stubs
+  failed before implementation; the Swift suite now passes 17 tests. CLI operation
+  dispatch and socket/session workers are not implemented. Next: wire the command
+  boundary and session acquisition to these reviewed contracts.
+
 ### Prototype verification carried forward from M0
 
 Version 0.0.5 is the recorded M0 prototype snapshot, not an M1 release artifact. The verification layers differ:
@@ -277,3 +297,13 @@ that concrete finding for review.
 
 The initial release remains read-only and SwiftPM-focused. Xcode project support and
 other deferred scope do not block starting M1.
+
+### Command argument boundary progress
+
+Document arguments now parse workspace, harness, source path, and one-based position
+into a typed request. Workspace paths must be absolute; source paths are resolved
+relative to that workspace, standardized, and symlink-resolved before containment is
+checked. Unknown harnesses, non-positive positions, and escaping paths are rejected.
+This boundary does not yet verify file existence or execute a session request. It is
+not registered as a working navigation subcommand until dispatch exists. Filesystem
+canonicalization belongs on the future I/O boundary, not the pure core.

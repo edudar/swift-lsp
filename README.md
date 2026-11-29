@@ -8,7 +8,8 @@ The release client will be implemented in Swift.
 
 M1 builds the Swift release foundation: distribution and dependency decisions, supported
 versions, a stable command contract, production lifecycle handling, and installable
-plugins. Release implementation has not started.
+plugins. The Swift package foundation now builds and exposes help/version commands;
+Swift navigation and reusable sessions are not implemented yet.
 
 SourceKit system services required normally approved execution outside the harness's
 shell sandbox in the trials. That permission workflow remains a release requirement.
