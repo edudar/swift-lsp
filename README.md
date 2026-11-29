@@ -2,6 +2,9 @@
 
 Compiler-backed Swift navigation for Codex CLI and Antigravity CLI.
 
+[Build and compatibility results](https://github.com/edudar/swift-lsp/actions/workflows/build.yml)
+cover macOS 15, 26, and 27 on Apple Silicon.
+
 M0 confirmed that installed plugins can invoke SourceKit-LSP through a shared client.
 The current Python package is the feasibility prototype and its test evidence.
 The release client will be implemented in Swift.

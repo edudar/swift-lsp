@@ -160,9 +160,9 @@ Argument Parser, Tools Protocols, and Subprocess are selected, with version pins
 compatible harness/server versions still open. M1 has started with the root Swift
 package, exact direct dependency pins, and a typed transport/subprocess integration
 test. Debug/release builds pass on the local Swift 6.4.2 compiler; the declared Swift
-6.2 compiler minimum and older-OS runtime matrix are not yet verified. Navigation and
+6.2 series and older-OS runtime matrix are verified in CI with the versions below. Navigation and
 session workers are not implemented. Core contracts, command arguments, and session
-endpoint/acquisition boundaries now have 36 passing Swift tests including the dependency
+endpoint/acquisition and request boundaries now have 42 passing Swift tests including the dependency
 round trip. Existing tests and fixtures can
 inform release acceptance tests; prototype code is reused only after an explicit
 architecture decision. M2 indexed navigation has not started.
@@ -232,9 +232,9 @@ The first remote macOS 15 lane failed while compiling Subprocess 1.0.2 with
 Xcode 26.0.1: `Span.bytes` was diagnosed as requiring macOS 26. The same dependency
 and macOS 15 deployment target built successfully in the Xcode 26.2 lane. The macOS
 15 build lane therefore also selects Xcode 26.2, retaining the Swift 6.2 series and
-the macOS 15 runtime target. The macOS 27 lane passed independently. No dependency
-fork or lowered support requirement was introduced; the revised macOS 15 lane still
-requires its own remote result.
+the macOS 15 runtime target. The revised lane passed. No dependency fork or lowered
+OS support requirement was introduced. Xcode 26.2 / Swift 6.2.3 is the tested build
+baseline; compatibility with earlier Swift 6.2 patch releases is not claimed.
 
 ### Real SourceKit request verification
 
@@ -244,3 +244,9 @@ call twice through the bounded request actor, and shuts down with exit code zero
 Declaration positions, physical file identity, source preservation, and temporary
 workspace cleanup are checked. The full local CI script passes with this test included.
 Navigation CLI dispatch, workspace workers, and installed harness checks remain pending.
+
+The [six-job CI run](https://github.com/edudar/swift-lsp/actions/runs/46312097858) for `c140943`
+passed: macOS 15.8.2 and 26.7.2 with Xcode 26.2 / Swift 6.2.3, and macOS 27.0.1 with
+Xcode 27.2 / Swift 6.4.2. Each build lane passed 42 tests including real SourceKit
+navigation. The macOS 27 release binary passed help/version execution on all three
+runtimes. See DEVELOPMENT.md for the exact matrix and remaining release checks.

@@ -36,9 +36,9 @@ This proves the library boundary, not semantic navigation against SourceKit-LSP.
 Checks passed with Swift 6.4.2 / Xcode 27.2 on macOS 27.2. The release binary reports
 arm64 and minimum OS 15.0, and its help/version commands run. Its inspected load
 commands contain system library paths rather than build-machine toolchain paths.
-Swift 6.2 compiler execution and macOS 15/26 runtime checks have not run: only the
-current Xcode installation is available locally. The CI matrix below now covers those
-checks; compatibility is established only by its actual results.
+GitHub Actions has now verified Swift 6.2.3 on macOS 15/26 and Swift 6.4.2 on
+macOS 27, including real SourceKit navigation. See the recorded CI results below.
+Swift 6.2.0 and Xcode 26.0.1 are not a verified build baseline.
 
 The release CLI currently provides help/version only. Navigation commands, reusable
 sessions, signed packaging, and harness smoke checks remain
@@ -236,9 +236,9 @@ The first remote macOS 15 lane failed while compiling Subprocess 1.0.2 with
 Xcode 26.0.1: `Span.bytes` was diagnosed as requiring macOS 26. The same dependency
 and macOS 15 deployment target built successfully in the Xcode 26.2 lane. The macOS
 15 build lane therefore also selects Xcode 26.2, retaining the Swift 6.2 series and
-the macOS 15 runtime target. The macOS 27 lane passed independently. No dependency
-fork or lowered support requirement was introduced; the revised macOS 15 lane still
-requires its own remote result.
+the macOS 15 runtime target. The revised lane passed. No dependency fork or lowered
+OS support requirement was introduced. The tested build baseline is Xcode 26.2 with
+Swift 6.2.3; the tools-version declaration does not prove earlier patch compatibility.
 
 `SourceKitIntegrationTests.swift` creates an isolated SwiftPM workspace, launches the
 selected Xcode's SourceKit-LSP with Subprocess, initializes a typed Tools Protocols
@@ -247,3 +247,18 @@ the declaration position, physical file identity, unchanged source, and exit cod
 after shutdown/exit. The child operation has a 60-second outer deadline in addition
 to individual request deadlines. Missing or denied SourceKit services fail visibly.
 This test runs with `swift test` in every build lane; no harness installation is involved.
+
+### Verified CI results
+
+[Run 46312097858](https://github.com/edudar/swift-lsp/actions/runs/46312097858) on commit `c140943` passed all six jobs:
+
+| Runtime | Xcode | Swift | Result |
+| --- | --- | --- | --- |
+| macOS 15.8.2 | 26.2 | 6.2.3 | Lint, builds, 42 tests, release checks passed |
+| macOS 26.7.2 | 26.2 | 6.2.3 | Lint, builds, 42 tests, release checks passed |
+| macOS 27.0.1 | 27.2 | 6.4.2 | Lint, builds, 42 tests, release checks passed |
+
+Each test suite included the real SourceKit definition round trip. The same unsigned
+macOS 27 release artifact also passed help/version execution on all three runtimes.
+This verifies the listed OS/toolchain combinations and startup across the support
+matrix; installed navigation commands, signing, and harness distribution remain M1 work.
