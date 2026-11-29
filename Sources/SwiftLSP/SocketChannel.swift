@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 enum SocketError: Error, Equatable {
-  case timedOut, peerClosed, invalidFrame, unsafePeer
+  case timedOut, peerClosed, invalidFrame, unsafePeer, unsafeEndpoint, endpointChanged
   case system(operation: String, code: Int32)
 }
 

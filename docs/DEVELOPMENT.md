@@ -62,7 +62,7 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 64 tests, including the dependency round trip. Contract stubs
+The Swift suite now has 69 tests, including the dependency round trip. Contract stubs
 were observed failing before implementation. Root CLI parsing/execution still exposes
 help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
 handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
@@ -291,3 +291,9 @@ stalled remote job. No test or OS lane is skipped.
 SourceKit's LSP framing. `withSocketIO` owns a cancellable Dispatch I/O scope. A channel
 permits one reader and one writer; errors invalidate its framing and end the connection.
 No Unix endpoint is bound by this component yet.
+
+`SessionSockets.swift` binds and connects private Unix endpoints using the framed
+channel. Callback lifetimes own descriptors and inode-checked listener cleanup. Tests
+use short isolated runtime directories, real sockets, and full handshake payloads.
+Existing paths are not removed to make binding succeed; stale endpoint recovery still
+belongs to the future acquisition/worker owner.

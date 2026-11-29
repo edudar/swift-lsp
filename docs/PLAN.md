@@ -311,3 +311,13 @@ a peer read shutdown can suppress write readiness while the kernel still accepts
 write; waiting first incorrectly expired the deadline. A socket probe confirmed the
 semantics. Tests now distinguish this half-close from a fully closed peer, which must
 produce `EPIPE` without SIGPIPE.
+
+### Bound workspace endpoints
+
+Private endpoints now support scoped listeners and connections. Binding never
+unlinks an existing path; socket files use mode 0600 in the checked 0700 directory.
+Clients reject non-socket or foreign-owned endpoints, and both connected ends verify
+the peer user. Cleanup checks device/inode/type before unlinking and leaves a replaced
+path intact. Real endpoint tests exchange and validate the full compatibility handshake,
+reject competing listeners, and verify cancellation cleanup. Workspace process
+bootstrap, dispatch, and automatic acquisition remain the next M1 layer.
