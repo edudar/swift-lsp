@@ -112,16 +112,35 @@ func closedPeerProducesFrameEOF() async throws {
 }
 
 @Test
-func closedPeerRejectsWritesWithoutSIGPIPE() async throws {
+func peerReadShutdownDoesNotPreventKernelAcceptedWrite() async throws {
   try await withSocketIO { cancellation in
     try withChannelPair(cancellation: cancellation) { first, second in
+      try #require(shutdown(first.handle.fileDescriptor, SHUT_RD) == 0)
+      try second.writeFrame(Data("reply".utf8))
+    }
+  }
+}
+
+@Test
+func closedPeerRejectsWritesWithoutSIGPIPE() async throws {
+  try await withSocketIO { cancellation in
+    var descriptors: [Int32] = [-1, -1]
+    try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0)
+    let peer = FileHandle(fileDescriptor: descriptors[0], closeOnDealloc: true)
+    let handle = FileHandle(fileDescriptor: descriptors[1], closeOnDealloc: true)
+    let channel = try SocketChannel(handle: handle, cancellation: cancellation)
+    try peer.close()
+    let outcome = Result {
       var enabled: Int32 = 0
       var size = socklen_t(MemoryLayout.size(ofValue: enabled))
       try #require(
-        getsockopt(second.handle.fileDescriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, &size) == 0)
+        getsockopt(handle.fileDescriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, &size) == 0)
       #expect(enabled == 1)
-      try #require(shutdown(first.handle.fileDescriptor, SHUT_RD) == 0)
-      #expect(throws: (any Error).self) { try second.writeFrame(Data("reply".utf8)) }
+      #expect(throws: SocketError.system(operation: "send", code: EPIPE)) {
+        try channel.writeFrame(Data("reply".utf8))
+      }
     }
+    try channel.close()
+    try outcome.get()
   }
 }

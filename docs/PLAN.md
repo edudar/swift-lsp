@@ -305,3 +305,9 @@ peer credentials, and SIGPIPE suppression. Cancellation is scoped to the calling
 connection; blocking polls run on a Dispatch queue outside coordinating actors.
 Real socket-pair tests cover framing, limits, EOF, broken peers, and cancellation.
 Listener binding, full handshake exchange, and workspace worker dispatch follow.
+
+The nonblocking writer now attempts a send before waiting for readiness. On macOS,
+a peer read shutdown can suppress write readiness while the kernel still accepts a
+write; waiting first incorrectly expired the deadline. A socket probe confirmed the
+semantics. Tests now distinguish this half-close from a fully closed peer, which must
+produce `EPIPE` without SIGPIPE.

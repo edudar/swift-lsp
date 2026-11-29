@@ -71,8 +71,8 @@ final class SocketChannel: Sendable {
   private func writeAll(_ bytes: Data, deadline: ContinuousClock.Instant) throws {
     var offset = 0
     while offset < bytes.count {
-      try waitForSocket(
-        handle: handle, cancellation: cancellation, events: Int16(POLLOUT), deadline: deadline)
+      try cancellation.check()
+      guard ContinuousClock.now < deadline else { throw SocketError.timedOut }
       let sent = bytes.withUnsafeBytes {
         Darwin.send(
           handle.fileDescriptor, $0.baseAddress?.advanced(by: offset), bytes.count - offset, 0)
@@ -81,7 +81,10 @@ final class SocketChannel: Sendable {
         offset += sent
       } else if sent == 0 {
         throw SocketError.peerClosed
-      } else if errno != EINTR, errno != EAGAIN {
+      } else if errno == EAGAIN {
+        try waitForSocket(
+          handle: handle, cancellation: cancellation, events: Int16(POLLOUT), deadline: deadline)
+      } else if errno != EINTR {
         throw SocketError.system(operation: "send", code: errno)
       }
     }
