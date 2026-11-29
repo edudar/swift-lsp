@@ -290,3 +290,8 @@ A failed executable launch now returns its Subprocess error without constructing
 transport. A regression test exposed the transport's deinitialization assertion when
 created before a spawn failure; connection creation now occurs only inside the
 successful child scope. The operation callback is not entered on launch failure.
+
+The cancellation test's startup-event stream now finishes on every task exit. A
+missing-server regression previously hung because no started event could arrive; it
+now closes the stream and exposes the original startup error. This changes test
+synchronization, not server failure policy or required integration coverage.

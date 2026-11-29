@@ -43,27 +43,53 @@ func throwingSessionOperationReapsOwnedSourceKitProcess() async throws {
 func cancelledSessionScopeReapsOwnedSourceKitProcess() async throws {
   try await withEmptySourceKitWorkspace { root in
     let toolchain = try await SourceKitToolchain.resolve()
-    let started = AsyncStream<Int32>.makeStream()
-    let idle = AsyncStream<Void>.makeStream()
-    defer {
-      started.continuation.finish()
-      idle.continuation.finish()
+    let (task, started) = idleSourceKit(workspace: root, toolchain: toolchain)
+    defer { task.cancel() }
+    var events = started.makeAsyncIterator()
+    guard let identifier = await events.next() else {
+      try await task.value
+      Issue.record("Session completed without starting")
+      return
     }
-    let task = Task {
-      try await SourceKitProcess.withSession(workspace: root, toolchain: toolchain) { session in
-        started.continuation.yield(session.processIdentifier)
-        for await _ in idle.stream {}
-        try Task.checkCancellation()
-      }
-    }
-    var events = started.stream.makeAsyncIterator()
-    let identifier = try #require(await events.next())
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
     let status = kill(identifier, 0)
     let code = errno
     #expect(status == -1)
     #expect(code == ESRCH)
+  }
+}
+
+private func idleSourceKit(
+  workspace: URL, toolchain: SourceKitIdentity
+) -> (Task<Void, any Error>, AsyncStream<Int32>) {
+  let started = AsyncStream<Int32>.makeStream()
+  let idle = AsyncStream<Void>.makeStream()
+  let task = Task {
+    defer {
+      started.continuation.finish()
+      idle.continuation.finish()
+    }
+    try await SourceKitProcess.withSession(workspace: workspace, toolchain: toolchain) { session in
+      started.continuation.yield(session.processIdentifier)
+      for await _ in idle.stream {}
+      try Task.checkCancellation()
+    }
+  }
+  return (task, started.stream)
+}
+
+@Test
+func failedStartupFinishesTheStartedEventStream() async throws {
+  try await withEmptySourceKitWorkspace { root in
+    let toolchain = SourceKitIdentity(
+      developerDirectory: root.path, executable: root.appendingPathComponent("missing-server").path,
+      fingerprint: "fixture")
+    let (task, started) = idleSourceKit(workspace: root, toolchain: toolchain)
+    defer { task.cancel() }
+    var events = started.makeAsyncIterator()
+    #expect(await events.next() == nil)
+    await #expect(throws: SubprocessError.self) { try await task.value }
   }
 }
 
