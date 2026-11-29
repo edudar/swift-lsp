@@ -327,7 +327,7 @@ and worker-process crash/cleanup tests remain pending.
 ### Supported-version CI
 
 GitHub Actions now defines independent arm64 build/test jobs for macOS 15 with
-Xcode 26.0.1, macOS 26 with Xcode 26.2, and macOS 27 with Xcode 27.2. The first two
+Xcode 26.2, macOS 26 with Xcode 26.2, and macOS 27 with Xcode 27.2. The first two
 check the Swift 6.2 series; the development lane checks 6.4. Each runs strict lint,
 debug/release builds, Swift tests, binary metadata inspection, and help/version smoke
 checks. A dependent runtime matrix runs the macOS 27 binary unchanged on all supported
@@ -344,3 +344,11 @@ replies or the connection closes, because the transport retains those callbacks;
 capacity exhaustion rejects new work explicitly. Five deterministic peer tests cover
 normal reuse, errors, cancellation isolation, immediate expiry, and bounded capacity.
 Worker startup/recovery and real-server Swift coverage remain subsequent M1 work.
+
+The first remote macOS 15 lane failed while compiling Subprocess 1.0.2 with
+Xcode 26.0.1: `Span.bytes` was diagnosed as requiring macOS 26. The same dependency
+and macOS 15 deployment target built successfully in the Xcode 26.2 lane. The macOS
+15 build lane therefore also selects Xcode 26.2, retaining the Swift 6.2 series and
+the macOS 15 runtime target. The macOS 27 lane passed independently. No dependency
+fork or lowered support requirement was introduced; the revised macOS 15 lane still
+requires its own remote result.

@@ -208,7 +208,7 @@ not fail fast: each OS reports its own result. All runners are Apple Silicon.
 
 | Runtime | Runner | Selected Xcode | Expected Swift series |
 | --- | --- | --- | --- |
-| macOS 15 | `macos-15` | 26.0.1 | 6.2 |
+| macOS 15 | `macos-15` | 26.2 | 6.2 |
 | macOS 26 | `macos-26` | 26.2 | 6.2 |
 | macOS 27 | `xcode-27` | 27.2 | 6.4 |
 
@@ -231,3 +231,11 @@ one actor. Peer tests use request/notification streams for synchronization; imme
 expiry uses a zero deadline instead of sleeps or timing thresholds. Unanswered calls
 are bounded even after cancellation. A caller cannot close the shared connection to
 cancel its request; worker recovery policy remains separate.
+
+The first remote macOS 15 lane failed while compiling Subprocess 1.0.2 with
+Xcode 26.0.1: `Span.bytes` was diagnosed as requiring macOS 26. The same dependency
+and macOS 15 deployment target built successfully in the Xcode 26.2 lane. The macOS
+15 build lane therefore also selects Xcode 26.2, retaining the Swift 6.2 series and
+the macOS 15 runtime target. The macOS 27 lane passed independently. No dependency
+fork or lowered support requirement was introduced; the revised macOS 15 lane still
+requires its own remote result.

@@ -24,7 +24,7 @@ jobs:
         include:
           - os: '15'
             runner: macos-15
-            xcode: '26.0.1'
+            xcode: '26.2'
             swift: '6.2'
           - os: '26'
             runner: macos-26
