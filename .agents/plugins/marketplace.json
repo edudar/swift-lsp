@@ -1,0 +1,17 @@
+{
+  "name": "swift-lsp-local",
+  "plugins": [
+    {
+      "name": "swift-lsp",
+      "source": {
+        "source": "local",
+        "path": "./plugins/swift-lsp"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
