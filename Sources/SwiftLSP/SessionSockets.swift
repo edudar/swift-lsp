@@ -80,8 +80,10 @@ final class SessionListener: Sendable {
     }
   }
 
-  func withClient<Value>(_ body: (SocketChannel) throws -> Value) throws -> Value {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+  func withClient<Value>(timeout: Duration = .seconds(30), _ body: (SocketChannel) throws -> Value)
+    throws -> Value
+  {
+    let deadline = ContinuousClock.now.advanced(by: timeout)
     while true {
       try waitForSocket(
         handle: handle, cancellation: cancellation, events: Int16(POLLIN), deadline: deadline)

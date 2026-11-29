@@ -327,3 +327,14 @@ A real-process regression kills the fixture's server after a completed typed rou
 trip and verifies explicit disconnection plus process reaping. User cancellation
 retains cancellation semantics. This prevents a background worker from continuing
 to wait or serve a stale initialized session after its server disappears.
+
+### Persistent workspace service
+
+A workspace worker now owns one initialized SourceKit process while serving multiple
+private socket clients. Control messages support status and explicit stop, require the
+full compatibility handshake, and reject malformed/incompatible clients without
+ending the worker. Configured idle expiry applies between requests; no shipping idle
+default is selected by this internal service. Stop acknowledges a stopping phase,
+then the owned scope drains and reaps SourceKit. Real-process tests verify PID reuse,
+rejection recovery, stop cleanup, and deterministic zero-idle expiry. Process bootstrap
+and navigation command dispatch remain subsequent M1 changes.

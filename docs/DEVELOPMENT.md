@@ -62,7 +62,7 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 70 tests, including the dependency round trip. Contract stubs
+The Swift suite now has 74 tests, including the dependency round trip. Contract stubs
 were observed failing before implementation. Root CLI parsing/execution still exposes
 help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
 handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
@@ -297,3 +297,9 @@ channel. Callback lifetimes own descriptors and inode-checked listener cleanup. 
 use short isolated runtime directories, real sockets, and full handshake payloads.
 Existing paths are not removed to make binding succeed; stale endpoint recovery still
 belongs to the future acquisition/worker owner.
+
+`WorkspaceWorker.swift` composes the owned SourceKit lifetime and private listener.
+`WorkerProtocol.swift` defines control requests, status snapshots, and explicit
+rejections. Tests run a real SourceKit child behind multiple socket connections and
+verify that stop/expiry remove the endpoint and reap the server. The control plane is
+serial; parallel navigation dispatch and automatic process acquisition are not wired.
