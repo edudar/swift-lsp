@@ -338,3 +338,14 @@ default is selected by this internal service. Stop acknowledges a stopping phase
 then the owned scope drains and reaps SourceKit. Real-process tests verify PID reuse,
 rejection recovery, stop cleanup, and deterministic zero-idle expiry. Process bootstrap
 and navigation command dispatch remain subsequent M1 changes.
+
+### Worker executable entry point
+
+A private `_worker` subcommand now runs the workspace service as a real executable
+process. It validates paths/harness/idle bounds, reports one readiness snapshot, and
+handles SIGINT/SIGTERM through scoped cancellation. Client compatibility identifies
+the loaded Mach-O build UUID as well as the release version, so replacing a dev
+binary on disk does not misidentify an already-running build. A cross-process test
+starts the actual binary, reuses its SourceKit child across socket requests, and
+verifies cleanup after both stop and SIGTERM. Automatic acquisition and public
+navigation dispatch remain unwired.

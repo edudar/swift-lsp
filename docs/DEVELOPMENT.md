@@ -62,7 +62,7 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 74 tests, including the dependency round trip. Contract stubs
+The Swift suite now has 75 tests, including the dependency round trip. Contract stubs
 were observed failing before implementation. Root CLI parsing/execution still exposes
 help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
 handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
@@ -303,3 +303,8 @@ belongs to the future acquisition/worker owner.
 rejections. Tests run a real SourceKit child behind multiple socket connections and
 verify that stop/expiry remove the endpoint and reap the server. The control plane is
 serial; parallel navigation dispatch and automatic process acquisition are not wired.
+
+`WorkerCommand.swift` provides the hidden process entry point; it is not a plugin-facing
+manual session workflow. `ClientExecutable.swift` identifies the loaded executable
+using its Mach-O UUID. The executable test finds the sibling build product through its
+actual test bundle, exercising both SwiftPM build backends without hard-coded paths.

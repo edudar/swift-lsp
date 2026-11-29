@@ -1,14 +1,16 @@
 import ArgumentParser
 
 @main
-struct SwiftLSP: ParsableCommand {
+struct SwiftLSP: AsyncParsableCommand {
+  static let clientVersion = "0.1.0-dev"
   static let configuration = CommandConfiguration(
     commandName: "swift-lsp",
     abstract: "Read-only Swift navigation through SourceKit-LSP.",
-    version: "0.1.0-dev"
+    version: clientVersion,
+    subcommands: [WorkerCommand.self]
   )
 
-  mutating func run() throws {
+  mutating func run() async throws {
     throw CleanExit.helpRequest()
   }
 }
