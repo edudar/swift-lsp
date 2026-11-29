@@ -285,3 +285,8 @@ and release inspection as separate steps with individual timeouts. The local scr
 still runs all phases by default; an optional third argument selects one phase. This
 keeps logs and exit behavior consistent while identifying the phase of a slow or
 stalled remote job. No test or OS lane is skipped.
+
+A failed executable launch now returns its Subprocess error without constructing a
+transport. A regression test exposed the transport's deinitialization assertion when
+created before a spawn failure; connection creation now occurs only inside the
+successful child scope. The operation callback is not entered on launch failure.

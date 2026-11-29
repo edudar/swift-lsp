@@ -66,9 +66,6 @@ enum SourceKitProcess {
   ) async throws -> Value {
     let input = Pipe()
     let output = Pipe()
-    let connection = JSONRPCConnection(
-      name: "sourcekit", protocol: .lspProtocol,
-      receiveFD: output.fileHandleForReading, sendFD: input.fileHandleForWriting)
     var options = PlatformOptions()
     options.createSession = true
     options.teardownSequence = [
@@ -89,6 +86,9 @@ enum SourceKitProcess {
     ) { execution in
       try input.fileHandleForReading.close()
       try output.fileHandleForWriting.close()
+      let connection = JSONRPCConnection(
+        name: "sourcekit", protocol: .lspProtocol,
+        receiveFD: output.fileHandleForReading, sendFD: input.fileHandleForWriting)
       connection.start(receiveHandler: SourceKitClient())
       defer { connection.close() }
       let requests = LSPRequests(connection: connection)

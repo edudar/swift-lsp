@@ -1,5 +1,7 @@
 import Darwin
 import Foundation
+import Subprocess
+import SwiftLSPCore
 import Synchronization
 import Testing
 
@@ -62,5 +64,19 @@ func cancelledSessionScopeReapsOwnedSourceKitProcess() async throws {
     let code = errno
     #expect(status == -1)
     #expect(code == ESRCH)
+  }
+}
+
+@Test
+func failedLaunchReturnsErrorWithoutStartingOperation() async throws {
+  try await withEmptySourceKitWorkspace { root in
+    let toolchain = SourceKitIdentity(
+      developerDirectory: root.path, executable: root.appendingPathComponent("missing-server").path,
+      fingerprint: "fixture")
+    await #expect(throws: SubprocessError.self) {
+      try await SourceKitProcess.withSession(workspace: root, toolchain: toolchain) { _ in
+        Issue.record("Failed launch started an operation")
+      }
+    }
   }
 }
