@@ -62,7 +62,7 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 36 tests, including the dependency round trip. Contract stubs
+The Swift suite now has 41 tests, including the dependency round trip. Contract stubs
 were observed failing before implementation. Root CLI parsing/execution still exposes
 help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
 handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
@@ -225,3 +225,9 @@ logs and unsigned release binaries for 14 days. A second matrix downloads the ma
 artifact and runs that identical binary on all three OS versions. These smoke checks
 prove help/version startup; real Swift navigation and installed harness coverage remain
 pending. CI jobs have bounded timeouts and read-only repository permissions.
+
+`LSPRequests.swift` owns typed request continuations, deadlines, and cancellation in
+one actor. Peer tests use request/notification streams for synchronization; immediate
+expiry uses a zero deadline instead of sleeps or timing thresholds. Unanswered calls
+are bounded even after cancellation. A caller cannot close the shared connection to
+cancel its request; worker recovery policy remains separate.

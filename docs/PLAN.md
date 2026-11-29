@@ -216,3 +216,14 @@ debug/release builds, Swift tests, binary metadata inspection, and help/version 
 checks. A dependent runtime matrix runs the macOS 27 binary unchanged on all supported
 OS versions. Logs and binaries are retained as artifacts. Remote results, rather than
 workflow existence, establish compatibility; no remote pass is claimed before execution.
+
+### Bounded request progress
+
+An actor now owns typed requests on an existing Tools Protocols connection. Each
+request has a deadline and independent task cancellation, with one terminal result
+and late-reply handling. The default limit is 64 unanswered requests and the default
+deadline is 30 seconds. Cancelled/timed-out requests retain capacity until the peer
+replies or the connection closes, because the transport retains those callbacks;
+capacity exhaustion rejects new work explicitly. Five deterministic peer tests cover
+normal reuse, errors, cancellation isolation, immediate expiry, and bounded capacity.
+Worker startup/recovery and real-server Swift coverage remain subsequent M1 work.
