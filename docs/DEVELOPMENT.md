@@ -62,7 +62,7 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 21 tests, including the dependency round trip. Contract stubs
+The Swift suite now has 29 tests, including the dependency round trip. Contract stubs
 were observed failing before implementation. Root CLI parsing/execution still exposes
 help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
 handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
@@ -181,3 +181,13 @@ and production release hardening remain separate work. Stdin writes are nonblock
 with deadlines. Source reads and outgoing/incoming frames have an 8 MiB limit; JSON
 escaping can cause a smaller source to exceed the outgoing frame budget. Oversize
 inputs and responses fail explicitly rather than returning silently truncated results.
+
+### Private session endpoints
+
+`Sources/SwiftLSP/SessionEndpoint.swift` derives a stable socket basename from the
+canonical workspace and harness. It checks the platform Unix socket path limit and
+creates or validates a current-user-owned directory with mode 0700. Existing public
+directories and final-component symlinks are rejected without changing permissions.
+The caller must supply a directory under a trusted parent; runtime directory selection
+and socket binding are not implemented yet. Future workers must verify the full
+session identity during the handshake, independently of the shortened address hash.

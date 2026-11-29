@@ -307,3 +307,13 @@ checked. Unknown harnesses, non-positive positions, and escaping paths are rejec
 This boundary does not yet verify file existence or execute a session request. It is
 not registered as a working navigation subcommand until dispatch exists. Filesystem
 canonicalization belongs on the future I/O boundary, not the pure core.
+
+### Session endpoint progress
+
+Stable workspace/harness socket addresses and private directory validation are
+implemented, with eight tests covering address stability, workspace/harness isolation,
+permissions, symlinks, invalid URLs, and Unix socket path limits. This is a filesystem
+boundary component, not a running session. Directory selection, socket binding,
+concurrent acquisition, worker identity/compatibility handshakes, and lifecycle handling
+remain in M1. Callers must use a trusted parent and workers must compare full identities
+before reuse. No plugin behaviour changes yet.
