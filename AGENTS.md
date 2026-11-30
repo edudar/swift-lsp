@@ -35,15 +35,24 @@ this file, then the project plan when present, then the patterns in existing cod
 ## How to write code
 
 1. **Interface first, then tests, then implementation.** Define the types, protocols and
-   signatures (doc comments, stub bodies that call `fatalError("Implementation
-   incoming")`). Write tests against them and watch them fail. Then implement until they
-   pass. This is the order of work, not of commits: never commit a stub.
+   signatures with doc comments and minimal compiling stub bodies. Write fully functional
+   tests that assert the intended behaviour, and watch those assertions fail because the
+   implementation is missing. Never use `fatalError("Implementation incoming")`, an
+   unconditional failure, or a placeholder assertion to manufacture a failing test.
+   Then implement until the tests pass. This is the order of work, not of commits:
+   never commit a stub.
 2. **Bugs: one commit each.** Each bug gets its own failing test → fix → verify, and its
    own commit. Order fixes so each commit is safe on its own (a fix that surfaces new
    errors lands after the fix that handles them). See "Commits and pushing" for when to
    stop for approval.
 3. **Plan before big work.** For multi-part work, write a plan with severity or priority,
    get it reviewed, then implement.
+   - Put the entry points needed for real verification early in the commit sequence:
+     CLI commands, options, plugin and skill wiring, and other ways to invoke a feature.
+     Deliver them as soon as the underlying path can safely run, so the maintainer can
+     enable, disable and exercise each increment. Don't leave a milestone effectively
+     inaccessible until its final steps; unit tests and test-only entry points don't
+     replace manual verification.
    - A milestone starts with its plan saved as `docs/plans/<milestone>.md` (for example
      `docs/plans/initial-release.md`): context, decisions, behaviour, the commit sequence,
      and how it's verified.
@@ -107,8 +116,11 @@ delegate method), and APIs modelled on the standard library may follow its shape
    parameters (group related ones into a type past about three); no Boolean flag
    that switches a function between two behaviours: write two functions.
 9. **Tests are code too.** Each test checks one behaviour, has a name that states
-   it, and is fast, independent and repeatable. Test through public behaviour,
-   not private details (see also "Verifying" below).
+   it, and is fast, independent and repeatable. A unit test asserts one specific
+   operation (or a closely related chain) and its result. Split scenarios that exercise
+   independent operations so a failure identifies the broken behaviour immediately;
+   keep broader scenarios in integration or end-to-end tests. Test through public
+   behaviour, not private details (see also "Verifying" below).
 10. **Every comment has a reason to exist.** A comment that restates what the code
     already says is noise: it costs reading time and goes stale when the code
     changes. Delete it, or improve the names until it isn't needed.
@@ -137,8 +149,12 @@ breaks, or say why you didn't.
 ## Concurrency and performance
 
 - **Concurrency:** use Swift 6 strict concurrency for Swift code. Keep blocking file and
-  subprocess I/O off actors that coordinate requests. Pass immutable `Sendable` values
-  across actor boundaries and keep shared mutable state in one owner.
+  subprocess I/O and large-collection work off actors that coordinate requests, on
+  bounded background queues or I/O pools. Pass immutable `Sendable` values across actor
+  boundaries and keep shared mutable state in one owner. State read from synchronous
+  code that cannot `await` uses lock-protected APIs (such as `Mutex`), not actors.
+- **Existing patterns:** follow the patterns already established in the project first.
+  Introduce a new pattern only when no existing one fits.
 - **Performance:** measure before optimizing (code-design rule 1) and record before/after
   numbers in the plan or commit message. Keep memory and concurrent work bounded; avoid
   rescanning an entire workspace for every request.
@@ -168,6 +184,27 @@ A change that touches only documentation needs no builds or tests. Until the pro
 has a build and CI setup, do not copy commands or platform requirements from another
 repository; document the chosen checks in `docs/DEVELOPMENT.md` when establishing them.
 
+- **Failing baseline:** before implementing, run the smallest relevant check that
+  demonstrates the intended failure, such as a filtered unit test for logic or a
+  targeted integration run for behaviour that needs a real SourceKit-LSP process. Don't
+  run the full suite just to establish this baseline.
+- **Selective and full verification:** after implementing, run the checks covering the
+  changed modules and everything downstream of them; changes to build configuration,
+  CI, scripts, or code with unclear reach need the full suite. For concurrency changes,
+  also run the affected tests under Thread Sanitizer (`swift test --sanitize=thread`).
+  Selective verification is enough before a local commit. Before pushing, run the full
+  documented suite (the phases in `scripts/ci/check.sh`) against the complete outgoing
+  change set. Never describe selective results as full verification.
+- **Reuse results:** approval to commit does not by itself require another run. Rerun
+  only when code, tests, build settings, dependencies, or relevant environment
+  conditions changed since verification; otherwise stage the approved files, check the
+  staged diff and commit. Documentation-only edits don't invalidate earlier results.
+- **Tests actually ran:** a passing test command counts only if its output shows the
+  expected tests executed. A filter that matches nothing, or a test process that exits
+  before reporting, is not a pass.
+- **CI is authoritative:** CI must pass on every configuration in its matrix, not only
+  the local toolchain; code accepted only by the newest compiler breaks CI. When local
+  lint or formatting disagrees with CI's tool version, CI is right.
 - Verify protocol behaviour with deterministic tests and real SourceKit-LSP integration
   tests where applicable. Exercise affected plugin integrations in their target harnesses.
 - Test the declared toolchain and platform support. Do not assume a CI matrix,
@@ -182,15 +219,22 @@ repository; document the chosen checks in `docs/DEVELOPMENT.md` when establishin
   tests. Use deterministic synchronization (signals, continuations, injected seams) or
   calibrated/CPU-time gates for stall checks.
 - **Honest reporting:** never claim a check passed unless you ran it after your final edit
-  and saw it pass. If a check could not run or was skipped, state which check and why.
+  and saw it pass. If a check could not run or was skipped (for example sandbox limits
+  or a docs-only change), state which check and why.
 
 ### Verifying in a sandboxed worker
 
 - Keep temporary files and caches in writable project or temporary directories.
 - Give build and test processes bounded execution time. On timeout, stop the process
   and report the tail of its log; don't rerun it unchanged.
+- Filter tests to the targets of the modules the worker changed. Turn SwiftPM's own
+  sandbox off (`--disable-sandbox`; it can't nest inside Seatbelt) and point `TMPDIR`
+  and `CLANG_MODULE_CACHE_PATH` at a gitignored folder under `.build/`.
 - Report checks that fail because required services or subprocesses are denied. Do not
   change tests to pass around an environmental restriction.
+- Unfiltered suites and real-server or harness checks that the sandbox blocks stay with
+  the unsandboxed coordinator, which runs the applicable checks before commit and the
+  full suite before push.
 - Name every filtered or skipped check in the handoff. Complete required checks in an
   environment that supports them before claiming full verification.
 
@@ -205,7 +249,7 @@ repository; document the chosen checks in `docs/DEVELOPMENT.md` when establishin
 - **Batches only when told.** The maintainer may say to commit and carry on, usually for
   a list of bug fixes. Then commit each fix on its own once it's verified and move to the
   next without pausing. Stop and ask if a fix turns out bigger or different than planned.
-- Each commit is **one logical change**, builds, and passes all checks on its own.
+- Each commit is **one logical change**, builds, and passes its applicable checks.
   Aim for **at most 250 changed lines**, counting tests and docs but not generated
   files (such as generated protocol bindings); going over is fine
   only to keep one logical change together, and **350 is the hard limit**. Split
