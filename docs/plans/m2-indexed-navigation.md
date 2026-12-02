@@ -51,7 +51,7 @@ interface-first, failing-test-first development (`AGENTS.md`).
     helpers for references, implementations, and workspace symbols.
   - `VERIFY_CMD`: `swift format lint --strict --recursive Package.swift Sources tests/SwiftLSPTests && swift test --disable-automatic-resolution --filter "CommandContractTests"`
 
-- [ ] **Work-done progress tracking and readiness state in SourceKitProcess**
+- [x] **Work-done progress tracking and readiness state in SourceKitProcess**
   - Targets: `Sources/SwiftLSP/SourceKitProcess.swift`, `Sources/SwiftLSP/IndexProgressTracker.swift` (or equivalent), `tests/SwiftLSPTests/`
   - Advertise `window.workDoneProgress = true`, handle `WorkDoneProgressCreateRequest`
     and `WorkDoneProgress` notifications in `SourceKitClient`, and maintain an

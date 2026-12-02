@@ -10,6 +10,12 @@ struct SourceKitSession: Sendable {
   let capabilities: ServerCapabilities
   fileprivate let connection: JSONRPCConnection
   fileprivate let requests: LSPRequests
+  fileprivate let progress: IndexProgressTracker
+
+  /// Returns the current index readiness snapshot for this session.
+  func readiness() -> IndexReadiness {
+    progress.readiness(capabilities: IndexedCapabilities(serverCapabilities: capabilities))
+  }
 
   func send<Request: RequestType>(_ request: Request) async throws -> Request.Response {
     try await requests.send(request)
@@ -82,6 +88,13 @@ enum SourceKitProcess {
     }
   }
 
+  static var clientCapabilities: ClientCapabilities {
+    var capabilities = ClientCapabilities()
+    capabilities.general = GeneralClientCapabilities(positionEncodings: [.utf16])
+    capabilities.window = WindowClientCapabilities(workDoneProgress: true)
+    return capabilities
+  }
+
   private static let shutdownDeadline: Duration = .seconds(5)
 
   private static func run<Value: Sendable>(
@@ -114,27 +127,27 @@ enum SourceKitProcess {
       let connection = JSONRPCConnection(
         name: "sourcekit", protocol: .lspProtocol,
         receiveFD: output.fileHandleForReading, sendFD: input.fileHandleForWriting)
+      let progress = IndexProgressTracker()
       let disconnected = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-      connection.start(receiveHandler: SourceKitClient()) {
+      connection.start(receiveHandler: SourceKitClient(progress: progress)) {
         disconnected.continuation.yield(())
         disconnected.continuation.finish()
       }
       defer { connection.close() }
       let requests = LSPRequests(connection: connection)
-      var capabilities = ClientCapabilities()
-      capabilities.general = GeneralClientCapabilities(positionEncodings: [.utf16])
       let initialized = try await requests.send(
         InitializeRequest(
           processId: Int(ProcessInfo.processInfo.processIdentifier),
           rootURI: DocumentURI(workspace),
-          capabilities: capabilities, workspaceFolders: nil))
+          capabilities: clientCapabilities, workspaceFolders: nil))
       if let encoding = initialized.capabilities.positionEncoding, encoding != .utf16 {
         throw SourceKitProcessError.unsupportedPositionEncoding(encoding.rawValue)
       }
       connection.send(InitializedNotification())
       let session = SourceKitSession(
         processIdentifier: execution.processIdentifier.value,
-        capabilities: initialized.capabilities, connection: connection, requests: requests)
+        capabilities: initialized.capabilities, connection: connection, requests: requests,
+        progress: progress)
       let value = try await perform(
         body: { try await body(session) }, disconnected: disconnected.stream)
       _ = try await requests.send(ShutdownRequest(), timeout: shutdownDeadline)
@@ -150,14 +163,30 @@ enum SourceKitProcess {
 
 }
 
-private final class SourceKitClient: MessageHandler {
-  // No progress or diagnostic consumption is advertised by this read-only client yet.
-  func handle(_ notification: some NotificationType) {}
+final class SourceKitClient: MessageHandler {
+  private let progress: IndexProgressTracker
+
+  init(progress: IndexProgressTracker) {
+    self.progress = progress
+  }
+
+  func handle(_ notification: some NotificationType) {
+    if let progressNotification = notification as? WorkDoneProgress {
+      progress.handle(progressNotification)
+    }
+  }
 
   func handle<Request: RequestType>(
     _ request: Request, id: RequestID,
     reply: @escaping @Sendable (LSPResult<Request.Response>) -> Void
   ) {
+    if let create = request as? CreateWorkDoneProgressRequest,
+      let response = VoidResponse() as? Request.Response
+    {
+      progress.create(token: create.token)
+      reply(.success(response))
+      return
+    }
     reply(.failure(.methodNotFound(Request.method)))
   }
 }
