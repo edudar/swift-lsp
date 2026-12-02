@@ -60,7 +60,7 @@ interface-first, failing-test-first development (`AGENTS.md`).
     tokens, and capability negotiation.
   - `VERIFY_CMD`: `swift format lint --strict --recursive Package.swift Sources tests/SwiftLSPTests && swift test --disable-automatic-resolution --filter "IndexProgressTests|SourceKitProcessTests"`
 
-- [ ] **Worker indexed navigation dispatch and readiness reporting**
+- [x] **Worker indexed navigation dispatch and readiness reporting**
   - Targets: `Sources/SwiftLSP/WorkspaceWorker.swift`, `Sources/SwiftLSP/WorkerProtocol.swift`, `tests/SwiftLSPTests/WorkspaceWorkerTests.swift`
   - Handle `references`, `implementations`, and `workspaceSymbols` in `WorkspaceWorker`,
     checking advertised `ServerCapabilities` (returning `.unsupported` when absent) and

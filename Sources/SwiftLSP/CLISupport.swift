@@ -113,7 +113,8 @@ enum CLIOutput {
       let code: CommandFailureCode =
         switch workerError {
         case .invalidRequest: .invalidInput
-        case .incompatible: .sessionUnavailable
+        case .incompatible, .readinessRequired: .sessionUnavailable
+        case .unsupported: .unsupported
         case .serverFailure: .serverFailure
         }
       throw CommandFailure(

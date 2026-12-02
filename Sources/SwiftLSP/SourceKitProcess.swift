@@ -138,7 +138,7 @@ enum SourceKitProcess {
       let initialized = try await requests.send(
         InitializeRequest(
           processId: Int(ProcessInfo.processInfo.processIdentifier),
-          rootURI: DocumentURI(workspace),
+          rootURI: DocumentURI(workspace.resolvingSymlinksInPath()),
           capabilities: clientCapabilities, workspaceFolders: nil))
       if let encoding = initialized.capabilities.positionEncoding, encoding != .utf16 {
         throw SourceKitProcessError.unsupportedPositionEncoding(encoding.rawValue)

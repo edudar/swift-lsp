@@ -7,17 +7,32 @@ enum WorkerOperation: String, Codable, Sendable {
 enum WorkerPhase: String, Codable, Sendable { case ready, stopping }
 
 enum WorkerFailure: String, Codable, Sendable {
-  case incompatible, invalidRequest, serverFailure
+  case incompatible, invalidRequest, serverFailure, unsupported, readinessRequired
 }
 
-/// File and optional one-based position parameters for document-scoped worker queries.
+/// Parameters for document-scoped and indexed worker queries.
 struct WorkerDocumentQuery: Codable, Equatable, Sendable {
-  let file: String
+  let file: String?
   let position: SourcePosition?
+  let query: String?
+  let limit: Int?
+  let includeDeclaration: Bool?
+  let requireReady: Bool?
 
-  init(file: String, position: SourcePosition? = nil) {
+  init(
+    file: String? = nil,
+    position: SourcePosition? = nil,
+    query: String? = nil,
+    limit: Int? = nil,
+    includeDeclaration: Bool? = nil,
+    requireReady: Bool? = nil
+  ) {
     self.file = file
     self.position = position
+    self.query = query
+    self.limit = limit
+    self.includeDeclaration = includeDeclaration
+    self.requireReady = requireReady
   }
 }
 
@@ -68,15 +83,17 @@ enum WorkerResult: Codable, Equatable, Sendable {
 struct WorkerReply: Codable, Sendable {
   let status: WorkerStatus
   let result: WorkerResult?
+  let coverage: ResultCoverage?
   let error: WorkerFailure?
   let message: String?
 
   init(
-    status: WorkerStatus, result: WorkerResult? = nil, error: WorkerFailure? = nil,
-    message: String? = nil
+    status: WorkerStatus, result: WorkerResult? = nil, coverage: ResultCoverage? = nil,
+    error: WorkerFailure? = nil, message: String? = nil
   ) {
     self.status = status
     self.result = result
+    self.coverage = coverage
     self.error = error
     self.message = message
   }

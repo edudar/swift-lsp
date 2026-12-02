@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Subprocess
 import SwiftLSPCore
 import Synchronization
 import Testing
@@ -42,34 +43,41 @@ private func withRunningWorker(
   _ operation: @Sendable (WorkspaceWorker, WorkerStatus) async throws -> Void
 ) async throws {
   try await withWorkerConfiguration { worker in
-    let ready = AsyncStream<WorkerStatus>.makeStream()
-    let task = Task {
-      defer { ready.continuation.finish() }
-      try await worker.run { ready.continuation.yield($0) }
-    }
-    var events = ready.stream.makeAsyncIterator()
-    guard let status = await events.next() else {
-      try await task.value
-      Issue.record("Worker ended without becoming ready")
-      return
-    }
-    do {
-      try await operation(worker, status)
-      let stopped = try await control(worker, operation: .stop)
-      #expect(stopped.error == nil)
-      #expect(stopped.status.phase == .stopping)
-      try await task.value
-    } catch {
-      task.cancel()
-      do { try await task.value } catch is CancellationError {} catch { Issue.record(error) }
-      throw error
-    }
-    #expect(!FileManager.default.fileExists(atPath: worker.endpoint.socket.path))
-    let result = kill(status.sourceKitPID, 0)
-    let code = errno
-    #expect(result == -1)
-    #expect(code == ESRCH)
+    try await runWorkerSession(worker, operation)
   }
+}
+
+private func runWorkerSession(
+  _ worker: WorkspaceWorker,
+  _ operation: @Sendable (WorkspaceWorker, WorkerStatus) async throws -> Void
+) async throws {
+  let ready = AsyncStream<WorkerStatus>.makeStream()
+  let task = Task {
+    defer { ready.continuation.finish() }
+    try await worker.run { ready.continuation.yield($0) }
+  }
+  var events = ready.stream.makeAsyncIterator()
+  guard let status = await events.next() else {
+    try await task.value
+    Issue.record("Worker ended without becoming ready")
+    return
+  }
+  do {
+    try await operation(worker, status)
+    let stopped = try await control(worker, operation: .stop)
+    #expect(stopped.error == nil)
+    #expect(stopped.status.phase == .stopping)
+    try await task.value
+  } catch {
+    task.cancel()
+    do { try await task.value } catch is CancellationError {} catch { Issue.record(error) }
+    throw error
+  }
+  #expect(!FileManager.default.fileExists(atPath: worker.endpoint.socket.path))
+  let result = kill(status.sourceKitPID, 0)
+  let code = errno
+  #expect(result == -1)
+  #expect(code == ESRCH)
 }
 
 @Test
@@ -371,4 +379,173 @@ func workspaceWorkerHandlesConcurrentNavigationAndClientDisconnect() async throw
     #expect(healthy.error == nil)
     #expect(healthy.status.sourceKitPID == ready.sourceKitPID)
   }
+}
+
+private func writeMultiTargetPackageFixture(
+  at workspace: URL, toolchain: SourceKitIdentity
+) async throws -> (coreFile: URL, appFile: URL) {
+  let manifest = """
+    // swift-tools-version: 6.2
+    import PackageDescription
+    let package = Package(
+      name: "MultiTargetFixture",
+      targets: [
+        .target(name: "Core"),
+        .target(name: "App", dependencies: ["Core"]),
+      ]
+    )
+    """
+  try manifest.write(
+    to: workspace.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+
+  let coreFile = workspace.appendingPathComponent("Sources/Core/Greeter.swift")
+  try FileManager.default.createDirectory(
+    at: coreFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try """
+  public protocol Greeter {
+    func greet(name: String) -> String
+  }
+  """.write(to: coreFile, atomically: true, encoding: .utf8)
+
+  let appFile = workspace.appendingPathComponent("Sources/App/AppGreeter.swift")
+  try FileManager.default.createDirectory(
+    at: appFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try """
+  import Core
+
+  public struct FormalGreeter: Greeter {
+    public init() {}
+    public func greet(name: String) -> String { "Hello, \\(name)" }
+  }
+
+  public func runGreeting(with greeter: any Greeter) -> String {
+    greeter.greet(name: "World")
+  }
+  """.write(to: appFile, atomically: true, encoding: .utf8)
+
+  let swiftExecutable = URL(fileURLWithPath: toolchain.executable)
+    .deletingLastPathComponent()
+    .appendingPathComponent("swift")
+  let buildOutputLimit = 256 * 1024
+  let buildResult = try await Subprocess.run(
+    .path(.init(swiftExecutable.path)),
+    arguments: Arguments(["build", "--package-path", workspace.path]),
+    environment: .inherit.updating(["DEVELOPER_DIR": toolchain.developerDirectory]),
+    input: .none,
+    output: .string(limit: buildOutputLimit),
+    error: .string(limit: buildOutputLimit)
+  )
+  #expect(buildResult.terminationStatus.isSuccess)
+  return (coreFile, appFile)
+}
+
+@Test
+func workspaceWorkerReportsReadinessAndServesCrossTargetIndexedNavigation() async throws {
+  try await withWorkerConfiguration { worker in
+    let workspace = URL(fileURLWithPath: worker.handshake.identity.canonicalWorkspace)
+    let (_, appFile) = try await writeMultiTargetPackageFixture(
+      at: workspace, toolchain: worker.handshake.sourceKit)
+    let canonicalAppPath = appFile.resolvingSymlinksInPath().path
+
+    try await runWorkerSession(worker) { worker, _ in
+      let statusReply = try await control(worker, operation: .status)
+      #expect(statusReply.error == nil)
+      let readiness = try #require(statusReply.status.readiness)
+      #expect(readiness.capabilities.references)
+      #expect(readiness.capabilities.implementations)
+      #expect(readiness.capabilities.workspaceSymbols)
+
+      let greetPosition = try SourcePosition(line: 2, column: 8)
+      let referencesReply = try await control(
+        worker, operation: .references,
+        query: WorkerDocumentQuery(
+          file: "Sources/Core/Greeter.swift", position: greetPosition, includeDeclaration: true))
+      #expect(referencesReply.error == nil)
+      #expect(referencesReply.coverage == .complete)
+      guard case .references(let referencesPayload) = referencesReply.result else {
+        Issue.record(
+          "Expected references payload, got \(String(describing: referencesReply.result))")
+        return
+      }
+      #expect(referencesPayload.locations.contains { $0.file == canonicalAppPath })
+
+      let truncatedReply = try await control(
+        worker, operation: .references,
+        query: WorkerDocumentQuery(
+          file: "Sources/Core/Greeter.swift", position: greetPosition, limit: 1))
+      #expect(truncatedReply.error == nil)
+      #expect(truncatedReply.coverage == .truncated)
+      guard case .references(let truncatedPayload) = truncatedReply.result else {
+        Issue.record("Expected truncated references payload")
+        return
+      }
+      #expect(truncatedPayload.locations.count == 1)
+
+      let protocolPosition = try SourcePosition(line: 1, column: 17)
+      let implementationsReply = try await control(
+        worker, operation: .implementations,
+        query: WorkerDocumentQuery(file: "Sources/Core/Greeter.swift", position: protocolPosition))
+      #expect(implementationsReply.error == nil)
+      #expect(implementationsReply.coverage == .complete)
+      guard case .implementations(let implementationsPayload) = implementationsReply.result else {
+        Issue.record(
+          "Expected implementations payload, got \(String(describing: implementationsReply.result))"
+        )
+        return
+      }
+      #expect(implementationsPayload.locations.contains { $0.file == canonicalAppPath })
+
+      let workspaceSymbolsReply = try await control(
+        worker, operation: .workspaceSymbols,
+        query: WorkerDocumentQuery(query: "Greeter"))
+      #expect(workspaceSymbolsReply.error == nil)
+      #expect(workspaceSymbolsReply.coverage == .complete)
+      guard case .workspaceSymbols(let workspaceSymbolsPayload) = workspaceSymbolsReply.result
+      else {
+        Issue.record(
+          "Expected workspaceSymbols payload, got \(String(describing: workspaceSymbolsReply.result))"
+        )
+        return
+      }
+      let names = workspaceSymbolsPayload.symbols.map(\.name)
+      #expect(names.contains { $0.contains("Greeter") })
+      #expect(names.contains { $0.contains("FormalGreeter") })
+    }
+  }
+}
+
+@Test
+func workspaceWorkerIndexedPolicyEnforcesCapabilitiesReadinessAndCoverage() {
+  let none = IndexedCapabilities(references: false, implementations: false, workspaceSymbols: false)
+  #expect(WorkspaceWorker.validateCapabilities(none, for: .references) == .unsupported)
+  #expect(WorkspaceWorker.validateCapabilities(none, for: .implementations) == .unsupported)
+  #expect(WorkspaceWorker.validateCapabilities(none, for: .workspaceSymbols) == .unsupported)
+  #expect(WorkspaceWorker.validateCapabilities(none, for: .definition) == nil)
+  #expect(WorkspaceWorker.validateCapabilities(none, for: .hover) == nil)
+  #expect(WorkspaceWorker.validateCapabilities(none, for: .symbols) == nil)
+
+  let idle = IndexReadiness(state: .idle, capabilities: none)
+  let indexing = IndexReadiness(state: .indexing, activeTasks: ["Indexing"], capabilities: none)
+  #expect(WorkspaceWorker.evaluateReadiness(idle, requireReady: true) == nil)
+  #expect(WorkspaceWorker.evaluateReadiness(indexing, requireReady: false) == nil)
+  #expect(WorkspaceWorker.evaluateReadiness(indexing, requireReady: true) == .readinessRequired)
+
+  #expect(
+    WorkspaceWorker.resolveCoverage(
+      truncation: .truncated, readinessBefore: indexing, readinessAfter: idle) == .incomplete)
+  #expect(
+    WorkspaceWorker.resolveCoverage(
+      truncation: .complete, readinessBefore: idle, readinessAfter: indexing) == .incomplete)
+  #expect(
+    WorkspaceWorker.resolveCoverage(
+      truncation: .truncated, readinessBefore: idle, readinessAfter: idle) == .truncated)
+  #expect(
+    WorkspaceWorker.resolveCoverage(
+      truncation: .complete, readinessBefore: idle, readinessAfter: idle) == .complete)
+
+  #expect(WorkspaceWorker.shouldSynchronizeIndex(for: .references, readiness: idle))
+  #expect(WorkspaceWorker.shouldSynchronizeIndex(for: .implementations, readiness: idle))
+  #expect(WorkspaceWorker.shouldSynchronizeIndex(for: .workspaceSymbols, readiness: idle))
+  #expect(!WorkspaceWorker.shouldSynchronizeIndex(for: .references, readiness: indexing))
+  #expect(!WorkspaceWorker.shouldSynchronizeIndex(for: .definition, readiness: idle))
 }
