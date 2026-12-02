@@ -26,13 +26,14 @@ private func withWorkerConfiguration(
 }
 
 private func control(
-  _ worker: WorkspaceWorker, operation: WorkerOperation, handshake: SessionHandshake? = nil
+  _ worker: WorkspaceWorker, operation: WorkerOperation, query: WorkerDocumentQuery? = nil,
+  handshake: SessionHandshake? = nil
 ) async throws -> WorkerReply {
   try await SessionSockets.withConnection(endpoint: worker.endpoint) { channel in
     try channel.writeFrame(
       JSONEncoder().encode(
         WorkerRequest(
-          handshake: handshake ?? worker.handshake, operation: operation)))
+          handshake: handshake ?? worker.handshake, operation: operation, query: query)))
     return try JSONDecoder().decode(WorkerReply.self, from: channel.readFrame())
   }
 }
@@ -126,4 +127,144 @@ func zeroIdleLifetimeExpiresWithoutLeavingAnEndpointOrServer() async throws {
     #expect(result == -1)
     #expect(code == ESRCH)
   }
+}
+
+private func writeSwiftPackageFixture(at workspace: URL, sourceContents: String) throws -> URL {
+  let manifest = """
+    // swift-tools-version: 6.2
+    import PackageDescription
+    let package = Package(name: "WorkerFixture", targets: [.target(name: "Fixture")])
+    """
+  try manifest.write(
+    to: workspace.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+  let source = workspace.appendingPathComponent("Sources/Fixture/Source.swift")
+  try FileManager.default.createDirectory(
+    at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try sourceContents.write(to: source, atomically: true, encoding: .utf8)
+  return source
+}
+
+@Test
+func workspaceWorkerServesDefinitionHoverAndSymbols() async throws {
+  try await withRunningWorker { worker, _ in
+    let workspace = URL(fileURLWithPath: worker.handshake.identity.canonicalWorkspace)
+    let source = try writeSwiftPackageFixture(
+      at: workspace,
+      sourceContents: """
+        /// Returns a greeting.
+        func greeting() -> String { "hello" }
+
+        let message = greeting()
+        """)
+    let callPosition = try SourcePosition(line: 4, column: 15)
+    let declarationStart = try SourcePosition(line: 2, column: 6)
+
+    let defReply = try await control(
+      worker, operation: .definition,
+      query: WorkerDocumentQuery(file: "Sources/Fixture/Source.swift", position: callPosition))
+    #expect(defReply.error == nil)
+    guard case .definition(let defPayload) = defReply.result else {
+      Issue.record("Expected definition payload, got \(String(describing: defReply.result))")
+      return
+    }
+    let firstLocation = try #require(defPayload.locations.first)
+    #expect(
+      URL(fileURLWithPath: firstLocation.file).resolvingSymlinksInPath()
+        == source.resolvingSymlinksInPath())
+    #expect(firstLocation.range.start == declarationStart)
+
+    let hoverReply = try await control(
+      worker, operation: .hover,
+      query: WorkerDocumentQuery(file: source.path, position: callPosition))
+    #expect(hoverReply.error == nil)
+    guard case .hover(let hoverPayload) = hoverReply.result else {
+      Issue.record("Expected hover payload, got \(String(describing: hoverReply.result))")
+      return
+    }
+    let hoverText = try #require(hoverPayload.contents)
+    #expect(hoverText.contains("greeting"))
+
+    let symbolsReply = try await control(
+      worker, operation: .symbols,
+      query: WorkerDocumentQuery(file: "Sources/Fixture/Source.swift"))
+    #expect(symbolsReply.error == nil)
+    guard case .symbols(let symbolsPayload) = symbolsReply.result else {
+      Issue.record("Expected symbols payload, got \(String(describing: symbolsReply.result))")
+      return
+    }
+    let names = symbolsPayload.symbols.map(\.name)
+    #expect(names.contains { $0.contains("greeting") })
+    #expect(names.contains("message"))
+  }
+}
+
+@Test
+func workspaceWorkerSynchronizesSavedFileChanges() async throws {
+  try await withRunningWorker { worker, _ in
+    let workspace = URL(fileURLWithPath: worker.handshake.identity.canonicalWorkspace)
+    let source = try writeSwiftPackageFixture(
+      at: workspace, sourceContents: "func alpha() -> Int { 1 }\n")
+
+    let firstReply = try await control(
+      worker, operation: .symbols, query: WorkerDocumentQuery(file: source.path))
+    #expect(firstReply.error == nil)
+    guard case .symbols(let firstSymbols) = firstReply.result else {
+      Issue.record("Expected initial symbols payload")
+      return
+    }
+    #expect(firstSymbols.symbols.map(\.name).contains { $0.contains("alpha") })
+
+    try "func beta() -> Int { 2 }\n".write(to: source, atomically: true, encoding: .utf8)
+
+    let secondReply = try await control(
+      worker, operation: .symbols, query: WorkerDocumentQuery(file: source.path))
+    #expect(secondReply.error == nil)
+    guard case .symbols(let secondSymbols) = secondReply.result else {
+      Issue.record("Expected updated symbols payload")
+      return
+    }
+    let updatedNames = secondSymbols.symbols.map(\.name)
+    #expect(updatedNames.contains { $0.contains("beta") })
+    #expect(!updatedNames.contains { $0.contains("alpha") })
+  }
+}
+
+@Test
+func workspaceWorkerRejectsNavigationQueryOutsideWorkspace() async throws {
+  try await withRunningWorker { worker, _ in
+    let reply = try await control(
+      worker, operation: .symbols, query: WorkerDocumentQuery(file: "/etc/hosts"))
+    #expect(reply.error == .invalidRequest)
+  }
+}
+
+@Test
+func workspaceWorkerRequestRoundTripAndSourceValidation() async throws {
+  let root = URL(fileURLWithPath: "/private/tmp/slsp-\(UUID().uuidString)")
+  let project = root.appendingPathComponent("project")
+  try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+  defer {
+    do { try FileManager.default.removeItem(at: root) } catch { Issue.record(error) }
+  }
+  let source = try writeSwiftPackageFixture(
+    at: project, sourceContents: "func alpha() -> Int { 1 }\n")
+  let handshake = SessionHandshake(
+    identity: SessionIdentity(canonicalWorkspace: project.path, harness: .codex),
+    clientVersion: "fixture", sourceKit: try await SourceKitToolchain.resolve())
+  let callPosition = try SourcePosition(line: 1, column: 6)
+  let defRequest = WorkerRequest(
+    handshake: handshake, operation: .definition,
+    query: WorkerDocumentQuery(file: "Sources/Fixture/Source.swift", position: callPosition))
+  let decodedDef = try JSONDecoder().decode(
+    WorkerRequest.self, from: JSONEncoder().encode(defRequest))
+  #expect(decodedDef.operation == .definition)
+  #expect(decodedDef.query == defRequest.query)
+
+  let resolvedRelative = try WorkspaceValidation.sourceFile(
+    file: "Sources/Fixture/Source.swift", inWorkspace: handshake.identity.canonicalWorkspace)
+  #expect(resolvedRelative == source.standardizedFileURL.resolvingSymlinksInPath())
+
+  let resolvedAbsolute = try WorkspaceValidation.sourceFile(
+    file: source.path, inWorkspace: handshake.identity.canonicalWorkspace)
+  #expect(resolvedAbsolute == source.standardizedFileURL.resolvingSymlinksInPath())
 }

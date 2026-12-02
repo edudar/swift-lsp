@@ -60,7 +60,7 @@ interface-first, failing-test-first development (`AGENTS.md`).
     `status`) and LSP-to-`SourcePosition` normalization helpers.
   - `VERIFY_CMD`: `swift format lint --strict --recursive Package.swift Sources tests/SwiftLSPTests && swift test --disable-automatic-resolution --filter "DocumentArgumentsTests|CommandContractTests|SourcePositionTests"`
 
-- [ ] **Document synchronization and navigation in WorkspaceWorker**
+- [x] **Document synchronization and navigation in WorkspaceWorker**
   - Targets: `Sources/SwiftLSP/WorkerProtocol.swift`, `Sources/SwiftLSP/WorkspaceWorker.swift`, `Sources/SwiftLSP/DocumentStore.swift` (or equivalent), `tests/SwiftLSPTests/`
   - Add a document-state owner that tracks saved-file content hashes/timestamps and
     monotonic LSP document versions (`didOpen`/`didChange`/`didClose`).

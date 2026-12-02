@@ -26,7 +26,7 @@ enum WorkspaceValidation {
     guard !file.utf8.contains(0) else {
       throw ValidationError("Source path must not contain NUL bytes")
     }
-    let root = URL(fileURLWithPath: workspacePath)
+    let root = URL(fileURLWithPath: workspacePath).standardizedFileURL.resolvingSymlinksInPath()
     let candidate =
       file.hasPrefix("/")
       ? URL(fileURLWithPath: file) : root.appendingPathComponent(file)
