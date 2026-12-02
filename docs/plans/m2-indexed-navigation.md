@@ -41,7 +41,7 @@ successful empty results).
 Each item is one logical change (<= 250 changed lines target, 350 hard limit) following
 interface-first, failing-test-first development (`AGENTS.md`).
 
-- [ ] **Indexed payload contracts, limits, and capability checks**
+- [x] **Indexed payload contracts, limits, and capability checks**
   - Targets: `Sources/SwiftLSPCore/CommandOutput.swift`, `Sources/SwiftLSP/NavigationPayloads.swift`, `Sources/SwiftLSP/WorkerProtocol.swift`, `tests/SwiftLSPTests/CommandContractTests.swift`
   - Add `references`, `implementations`, and `workspaceSymbols` to
     `NavigationOperation` and `WorkerOperation`, plus `ReferencesPayload`,

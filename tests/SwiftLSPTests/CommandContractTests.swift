@@ -162,3 +162,185 @@ func symbolsNormalizationMapsHierarchyAndSymbolKinds() throws {
         start: try SourcePosition(line: 2, column: 7),
         end: try SourcePosition(line: 2, column: 9)))
 }
+
+@Test
+func indexedOperationsAndPayloadsRoundTripThroughJSON() throws {
+  #expect(NavigationOperation.references.rawValue == "references")
+  #expect(NavigationOperation.implementations.rawValue == "implementations")
+  #expect(NavigationOperation.workspaceSymbols.rawValue == "workspace-symbols")
+  #expect(WorkerOperation.references.rawValue == "references")
+  #expect(WorkerOperation.implementations.rawValue == "implementations")
+  #expect(WorkerOperation.workspaceSymbols.rawValue == "workspaceSymbols")
+
+  let range = SourceRange(
+    start: try SourcePosition(line: 1, column: 2),
+    end: try SourcePosition(line: 1, column: 6))
+  let location = DefinitionLocation(file: "/workspace/Sources/A.swift", range: range)
+  let references = ReferencesPayload(locations: [location])
+  let implementations = ImplementationsPayload(locations: [location])
+  let workspaceSymbols = WorkspaceSymbolsPayload(
+    query: "Greet",
+    symbols: [
+      SwiftLSPCore.WorkspaceSymbolItem(
+        name: "Greeter", kind: "struct", containerName: "Module",
+        file: "/workspace/Sources/A.swift", range: range),
+      SwiftLSPCore.WorkspaceSymbolItem(
+        name: "greet", kind: "function",
+        file: "/workspace/Sources/B.swift"),
+    ])
+  let readiness = IndexReadiness(
+    state: .indexing,
+    activeTasks: ["indexing-1"],
+    capabilities: IndexedCapabilities(
+      references: true, implementations: false, workspaceSymbols: true))
+  let status = StatusPayload(
+    identity: SessionIdentity(canonicalWorkspace: "/workspace", harness: .codex),
+    phase: .ready,
+    readiness: readiness)
+
+  let encoder = JSONEncoder()
+  let decoder = JSONDecoder()
+  #expect(
+    try decoder.decode(ReferencesPayload.self, from: encoder.encode(references)) == references)
+  #expect(
+    try decoder.decode(ImplementationsPayload.self, from: encoder.encode(implementations))
+      == implementations)
+  #expect(
+    try decoder.decode(WorkspaceSymbolsPayload.self, from: encoder.encode(workspaceSymbols))
+      == workspaceSymbols)
+  #expect(try decoder.decode(StatusPayload.self, from: encoder.encode(status)) == status)
+}
+
+@Test
+func indexedCapabilitiesCheckMatchesAdvertisedOperations() {
+  let capabilities = IndexedCapabilities(
+    references: true, implementations: false, workspaceSymbols: true)
+  #expect(capabilities.supports(.definition))
+  #expect(capabilities.supports(.hover))
+  #expect(capabilities.supports(.symbols))
+  #expect(capabilities.supports(.status))
+  #expect(capabilities.supports(.references))
+  #expect(!capabilities.supports(.implementations))
+  #expect(capabilities.supports(.workspaceSymbols))
+  #expect(ResultLimits.clamp(-5) == 0)
+  #expect(ResultLimits.clamp(ResultLimits.maximumLimit + 50) == ResultLimits.maximumLimit)
+}
+
+@Test
+func referencesNormalizationConvertsUTF16AndTruncatesAtLimit() throws {
+  let targetURL = URL(fileURLWithPath: "/workspace/Sources/Refs.swift")
+  let canonicalPath = targetURL.standardizedFileURL.resolvingSymlinksInPath().path
+  let text = "let 🌊 = 1\nlet a = 🌊\nlet b = 🌊\n"
+  let locations = [
+    Location(
+      uri: DocumentURI(targetURL),
+      range: Position(line: 0, utf16index: 4)..<Position(line: 0, utf16index: 6)),
+    Location(
+      uri: DocumentURI(targetURL),
+      range: Position(line: 1, utf16index: 8)..<Position(line: 1, utf16index: 10)),
+    Location(
+      uri: DocumentURI(targetURL),
+      range: Position(line: 2, utf16index: 8)..<Position(line: 2, utf16index: 10)),
+  ]
+
+  let bounded = try NavigationPayloads.references(from: locations, limit: 2) { _ in text }
+  #expect(bounded.coverage == .truncated)
+  #expect(
+    bounded.payload
+      == ReferencesPayload(locations: [
+        DefinitionLocation(
+          file: canonicalPath,
+          range: SourceRange(
+            start: try SourcePosition(line: 1, column: 5),
+            end: try SourcePosition(line: 1, column: 6))),
+        DefinitionLocation(
+          file: canonicalPath,
+          range: SourceRange(
+            start: try SourcePosition(line: 2, column: 9),
+            end: try SourcePosition(line: 2, column: 10))),
+      ]))
+
+  let complete = try NavigationPayloads.references(from: locations, limit: 3) { _ in text }
+  #expect(complete.coverage == .complete)
+  #expect(complete.payload.locations.count == 3)
+}
+
+@Test
+func implementationsNormalizationHandlesLocationLinksAndTruncation() throws {
+  let targetURL = URL(fileURLWithPath: "/workspace/Sources/Impl.swift")
+  let canonicalPath = targetURL.standardizedFileURL.resolvingSymlinksInPath().path
+  let text = "struct 🌊Impl: Proto {}\nstruct Second: Proto {}\n"
+  let response = LocationsOrLocationLinksResponse.locationLinks([
+    LocationLink(
+      targetUri: DocumentURI(targetURL),
+      targetRange: Position(line: 0, utf16index: 0)..<Position(line: 0, utf16index: 22),
+      targetSelectionRange: Position(line: 0, utf16index: 7)..<Position(line: 0, utf16index: 13)),
+    LocationLink(
+      targetUri: DocumentURI(targetURL),
+      targetRange: Position(line: 1, utf16index: 0)..<Position(line: 1, utf16index: 23),
+      targetSelectionRange: Position(line: 1, utf16index: 7)..<Position(line: 1, utf16index: 13)),
+  ])
+
+  let bounded = try NavigationPayloads.implementations(from: response, limit: 1) { _ in text }
+  #expect(bounded.coverage == .truncated)
+  #expect(
+    bounded.payload
+      == ImplementationsPayload(locations: [
+        DefinitionLocation(
+          file: canonicalPath,
+          range: SourceRange(
+            start: try SourcePosition(line: 1, column: 8),
+            end: try SourcePosition(line: 1, column: 13)))
+      ]))
+}
+
+@Test
+func workspaceSymbolsNormalizationHandlesBothItemShapesAndTruncation() throws {
+  let firstURL = URL(fileURLWithPath: "/workspace/Sources/First.swift")
+  let secondURL = URL(fileURLWithPath: "/workspace/Sources/Second.swift")
+  let firstPath = firstURL.standardizedFileURL.resolvingSymlinksInPath().path
+  let secondPath = secondURL.standardizedFileURL.resolvingSymlinksInPath().path
+  let text = "struct 🌊Box {}\n"
+  let response: [LanguageServerProtocol.WorkspaceSymbolItem] = [
+    .symbolInformation(
+      SymbolInformation(
+        name: "🌊Box",
+        kind: .struct,
+        location: Location(
+          uri: DocumentURI(firstURL),
+          range: Position(line: 0, utf16index: 7)..<Position(line: 0, utf16index: 12)),
+        containerName: "Demo")),
+    .workspaceSymbol(
+      WorkspaceSymbol(
+        name: "Second",
+        kind: .class,
+        containerName: nil,
+        location: .uri(.init(uri: DocumentURI(secondURL))))),
+    .workspaceSymbol(
+      WorkspaceSymbol(
+        name: "Third",
+        kind: .function,
+        location: .location(
+          Location(
+            uri: DocumentURI(firstURL),
+            range: Position(line: 0, utf16index: 0)..<Position(line: 0, utf16index: 6))))),
+  ]
+
+  let bounded = try NavigationPayloads.workspaceSymbols(
+    from: response, query: "Box", limit: 2
+  ) { _ in text }
+  #expect(bounded.coverage == .truncated)
+  #expect(
+    bounded.payload
+      == WorkspaceSymbolsPayload(
+        query: "Box",
+        symbols: [
+          SwiftLSPCore.WorkspaceSymbolItem(
+            name: "🌊Box", kind: "struct", containerName: "Demo", file: firstPath,
+            range: SourceRange(
+              start: try SourcePosition(line: 1, column: 8),
+              end: try SourcePosition(line: 1, column: 12))),
+          SwiftLSPCore.WorkspaceSymbolItem(
+            name: "Second", kind: "class", containerName: nil, file: secondPath, range: nil),
+        ]))
+}

@@ -1,7 +1,7 @@
 import SwiftLSPCore
 
 enum WorkerOperation: String, Codable, Sendable {
-  case status, stop, definition, hover, symbols
+  case status, stop, definition, hover, symbols, references, implementations, workspaceSymbols
 }
 
 enum WorkerPhase: String, Codable, Sendable { case ready, stopping }
@@ -41,6 +41,18 @@ struct WorkerStatus: Codable, Sendable {
   let workerPID: Int32
   let sourceKitPID: Int32
   let phase: WorkerPhase
+  let readiness: IndexReadiness?
+
+  init(
+    handshake: SessionHandshake, workerPID: Int32, sourceKitPID: Int32,
+    phase: WorkerPhase, readiness: IndexReadiness? = nil
+  ) {
+    self.handshake = handshake
+    self.workerPID = workerPID
+    self.sourceKitPID = sourceKitPID
+    self.phase = phase
+    self.readiness = readiness
+  }
 }
 
 /// Normalized navigation response returned by a worker query.
@@ -48,6 +60,9 @@ enum WorkerResult: Codable, Equatable, Sendable {
   case definition(DefinitionPayload)
   case hover(HoverPayload)
   case symbols(SymbolsPayload)
+  case references(ReferencesPayload)
+  case implementations(ImplementationsPayload)
+  case workspaceSymbols(WorkspaceSymbolsPayload)
 }
 
 struct WorkerReply: Codable, Sendable {

@@ -1,5 +1,18 @@
 package enum NavigationOperation: String, Codable, Sendable {
-  case definition, hover, symbols, status
+  case definition, hover, symbols, references, implementations
+  case workspaceSymbols = "workspace-symbols"
+  case status
+}
+
+/// Named bounds for indexed navigation queries.
+package enum ResultLimits {
+  package static let defaultLimit = 200
+  package static let maximumLimit = 1000
+
+  /// Clamps a requested limit into `0...maximumLimit`.
+  package static func clamp(_ limit: Int) -> Int {
+    max(0, min(limit, maximumLimit))
+  }
 }
 
 package enum ResultCoverage: String, Codable, Sendable {
@@ -136,6 +149,103 @@ package struct SymbolsPayload: Codable, Equatable, Sendable {
   }
 }
 
+package struct ReferencesPayload: Codable, Equatable, Sendable {
+  package let locations: [DefinitionLocation]
+
+  package init(locations: [DefinitionLocation]) {
+    self.locations = locations
+  }
+}
+
+package struct ImplementationsPayload: Codable, Equatable, Sendable {
+  package let locations: [DefinitionLocation]
+
+  package init(locations: [DefinitionLocation]) {
+    self.locations = locations
+  }
+}
+
+package struct WorkspaceSymbolItem: Codable, Equatable, Sendable {
+  package let name: String
+  package let kind: String
+  package let containerName: String?
+  package let file: String
+  package let range: SourceRange?
+
+  package init(
+    name: String, kind: String, containerName: String? = nil,
+    file: String, range: SourceRange? = nil
+  ) {
+    self.name = name
+    self.kind = kind
+    self.containerName = containerName
+    self.file = file
+    self.range = range
+  }
+}
+
+package struct WorkspaceSymbolsPayload: Codable, Equatable, Sendable {
+  package let query: String
+  package let symbols: [WorkspaceSymbolItem]
+
+  package init(query: String, symbols: [WorkspaceSymbolItem]) {
+    self.query = query
+    self.symbols = symbols
+  }
+}
+
+package enum IndexState: String, Codable, Equatable, Sendable {
+  case idle
+  case indexing
+  case unknown
+}
+
+package struct IndexedCapabilities: Codable, Equatable, Sendable {
+  package let references: Bool
+  package let implementations: Bool
+  package let workspaceSymbols: Bool
+
+  package init(
+    references: Bool = false,
+    implementations: Bool = false,
+    workspaceSymbols: Bool = false
+  ) {
+    self.references = references
+    self.implementations = implementations
+    self.workspaceSymbols = workspaceSymbols
+  }
+
+  /// Returns whether the server advertised support for `operation`.
+  package func supports(_ operation: NavigationOperation) -> Bool {
+    switch operation {
+    case .definition, .hover, .symbols, .status:
+      true
+    case .references:
+      references
+    case .implementations:
+      implementations
+    case .workspaceSymbols:
+      workspaceSymbols
+    }
+  }
+}
+
+package struct IndexReadiness: Codable, Equatable, Sendable {
+  package let state: IndexState
+  package let activeTasks: [String]
+  package let capabilities: IndexedCapabilities
+
+  package init(
+    state: IndexState = .unknown,
+    activeTasks: [String] = [],
+    capabilities: IndexedCapabilities = IndexedCapabilities()
+  ) {
+    self.state = state
+    self.activeTasks = activeTasks
+    self.capabilities = capabilities
+  }
+}
+
 package enum SessionPhase: String, Codable, Equatable, Sendable {
   case ready
   case stopping
@@ -149,10 +259,12 @@ package struct StatusPayload: Codable, Equatable, Sendable {
   package let workerPID: Int32?
   package let sourceKitPID: Int32?
   package let phase: SessionPhase
+  package let readiness: IndexReadiness?
 
   package init(
     identity: SessionIdentity, clientVersion: String? = nil, sourceKit: SourceKitIdentity? = nil,
-    workerPID: Int32? = nil, sourceKitPID: Int32? = nil, phase: SessionPhase
+    workerPID: Int32? = nil, sourceKitPID: Int32? = nil, phase: SessionPhase,
+    readiness: IndexReadiness? = nil
   ) {
     self.identity = identity
     self.clientVersion = clientVersion
@@ -160,5 +272,6 @@ package struct StatusPayload: Codable, Equatable, Sendable {
     self.workerPID = workerPID
     self.sourceKitPID = sourceKitPID
     self.phase = phase
+    self.readiness = readiness
   }
 }

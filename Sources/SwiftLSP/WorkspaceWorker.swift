@@ -160,6 +160,11 @@ struct WorkspaceWorker: Sendable {
         return try await handleNavigation(
           channel, status: status, operation: request.operation, query: request.query,
           session: session, documents: documents)
+      case .references, .implementations, .workspaceSymbols:
+        try await reply(
+          channel, status: status, error: .serverFailure,
+          message: "\(request.operation.rawValue) is not yet implemented in worker")
+        return .handled
       }
     } catch is CancellationError {
       return .rejected
@@ -256,7 +261,7 @@ struct WorkspaceWorker: Sendable {
       let response = try await session.send(DocumentSymbolRequest(textDocument: identifier))
       return .symbols(
         try NavigationPayloads.symbols(from: response, file: sourceURL.path, in: document.text))
-    case .status, .stop:
+    case .status, .stop, .references, .implementations, .workspaceSymbols:
       throw ValidationError("Unsupported navigation operation")
     }
   }

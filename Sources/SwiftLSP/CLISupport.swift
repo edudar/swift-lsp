@@ -189,7 +189,8 @@ enum CLIOutput {
       sourceKit: workerStatus.handshake.sourceKit,
       workerPID: workerStatus.workerPID,
       sourceKitPID: workerStatus.sourceKitPID,
-      phase: phase)
+      phase: phase,
+      readiness: workerStatus.readiness)
   }
 
   /// Writes a JSON-encoded `CommandSuccess` payload or readable text to stdout.
