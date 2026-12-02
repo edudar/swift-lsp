@@ -83,7 +83,7 @@ interface-first, failing-test-first development (`AGENTS.md`).
     by crashed workers, plus a shipping default idle timeout.
   - `VERIFY_CMD`: `swift format lint --strict --recursive Package.swift Sources tests/SwiftLSPTests && swift test --disable-automatic-resolution --filter "SessionEndpointTests|SessionAcquisitionTests|SessionSocketsTests|WorkerCommandTests"`
 
-- [ ] **Public CLI subcommands and JSON/readable output**
+- [x] **Public CLI subcommands and JSON/readable output**
   - Targets: `Sources/SwiftLSP/SwiftLSP.swift`, `Sources/SwiftLSP/DocumentArguments.swift`, `Sources/SwiftLSP/` subcommand files, `tests/SwiftLSPTests/`
   - Register `definition`, `hover`, `symbols`, `status`, and `stop` on `SwiftLSP` (D10),
     wiring `DocumentArguments`, `CommandSuccess`/`CommandFailure`, and `CommandExit`

@@ -7,7 +7,14 @@ struct SwiftLSP: AsyncParsableCommand {
     commandName: "swift-lsp",
     abstract: "Read-only Swift navigation through SourceKit-LSP.",
     version: clientVersion,
-    subcommands: [WorkerCommand.self]
+    subcommands: [
+      DefinitionCommand.self,
+      HoverCommand.self,
+      SymbolsCommand.self,
+      StatusCommand.self,
+      StopCommand.self,
+      WorkerCommand.self,
+    ]
   )
 
   mutating func run() async throws {
