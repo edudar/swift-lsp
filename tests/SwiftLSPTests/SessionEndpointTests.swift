@@ -93,3 +93,51 @@ func endpointRejectsNonFileDirectoryURLs() throws {
   let root = try #require(URL(string: "https://example.invalid/runtime"))
   #expect(throws: SessionEndpointError.invalidDirectory) { try endpoint(root) }
 }
+
+@Test
+func defaultRuntimeDirectoryFitsUnixSocketLimitAndPreparesPrivately() throws {
+  let directory = SessionEndpoint.defaultRuntimeDirectory()
+  let address = try endpoint(directory)
+  let maximumPathBytes = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+  #expect(address.socket.path.utf8.count < maximumPathBytes)
+  try address.prepareDirectory()
+  let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+  let permissions = try #require(attributes[.posixPermissions] as? NSNumber)
+  #expect(permissions.intValue == 0o700)
+}
+
+@Test
+func removeStaleSocketRemovesVerifiedSocketAndRejectsRegularFile() throws {
+  let root = runtimeDirectory()
+  defer { removeFixture(root) }
+  let address = try endpoint(root)
+  try address.prepareDirectory()
+
+  let marker = Data("untouched".utf8)
+  try marker.write(to: address.socket)
+  #expect(throws: SocketError.unsafeEndpoint) { try address.removeStaleSocketIfPresent() }
+  #expect(try Data(contentsOf: address.socket) == marker)
+  try FileManager.default.removeItem(at: address.socket)
+
+  let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+  try #require(descriptor >= 0)
+  defer { close(descriptor) }
+  var sockAddress = sockaddr_un()
+  sockAddress.sun_len = UInt8(MemoryLayout.size(ofValue: sockAddress))
+  sockAddress.sun_family = sa_family_t(AF_UNIX)
+  withUnsafeMutableBytes(of: &sockAddress.sun_path) {
+    $0.copyBytes(from: Array(address.socket.path.utf8) + [0])
+  }
+  let length = socklen_t(MemoryLayout.size(ofValue: sockAddress))
+  let bound = withUnsafePointer(to: &sockAddress) {
+    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+      Darwin.bind(descriptor, $0, length)
+    }
+  }
+  try #require(bound == 0)
+  try #require(fchmodat(AT_FDCWD, address.socket.path, mode_t(0o600), AT_SYMLINK_NOFOLLOW) == 0)
+  close(descriptor)
+
+  try address.removeStaleSocketIfPresent()
+  #expect(!FileManager.default.fileExists(atPath: address.socket.path))
+}

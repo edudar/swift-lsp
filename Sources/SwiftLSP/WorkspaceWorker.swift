@@ -7,6 +7,8 @@ import SwiftLSPCore
 enum WorkerConfigurationError: Error { case invalidIdleTimeout }
 
 struct WorkspaceWorker: Sendable {
+  static let defaultIdleTimeout: Duration = .seconds(900)
+
   let endpoint: SessionEndpoint
   let handshake: SessionHandshake
   let idleTimeout: Duration

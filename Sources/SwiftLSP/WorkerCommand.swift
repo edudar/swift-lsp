@@ -9,7 +9,7 @@ struct WorkerCommand: AsyncParsableCommand {
   @Option var workspace: String
   @Option var harness: String
   @Option var runtimeDirectory: String
-  @Option var idleSeconds: Int
+  @Option var idleSeconds: Int = Int(WorkspaceWorker.defaultIdleTimeout.components.seconds)
 
   mutating func run() async throws {
     guard runtimeDirectory.hasPrefix("/"), !runtimeDirectory.utf8.contains(0) else {

@@ -42,32 +42,39 @@ enum SessionSockets {
     endpoint: SessionEndpoint, body: @escaping @Sendable (SocketChannel) throws -> Value
   ) async throws -> Value {
     try await withSocketIO { cancellation in
-      try endpoint.prepareDirectory()
-      let node = try socketNode(endpoint.socket.path)
-      guard node.st_mode & mode_t(S_IFMT) == mode_t(S_IFSOCK), node.st_uid == getuid(),
-        node.st_mode & mode_t(0o777) == mode_t(0o600)
-      else { throw SocketError.unsafeEndpoint }
-      let handle = try newSocket()
-      let result = withUnixAddress(endpoint) { Darwin.connect(handle.fileDescriptor, $0, $1) }
-      if result != 0 {
-        guard errno == EINPROGRESS else {
-          throw SocketError.system(operation: "connect", code: errno)
-        }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
-        try waitForSocket(
-          handle: handle, cancellation: cancellation, events: Int16(POLLOUT), deadline: deadline)
-        var code: Int32 = 0
-        var size = socklen_t(MemoryLayout.size(ofValue: code))
-        guard getsockopt(handle.fileDescriptor, SOL_SOCKET, SO_ERROR, &code, &size) == 0 else {
-          throw SocketError.system(operation: "getsockopt", code: errno)
-        }
-        guard code == 0 else { throw SocketError.system(operation: "connect", code: code) }
-      }
-      let channel = try SocketChannel(handle: handle, cancellation: cancellation)
-      let outcome = Result { try body(channel) }
-      try channel.close()
-      return try outcome.get()
+      try withSyncConnection(endpoint: endpoint, cancellation: cancellation, body: body)
     }
+  }
+
+  static func withSyncConnection<Value>(
+    endpoint: SessionEndpoint, cancellation: SocketCancellation,
+    body: (SocketChannel) throws -> Value
+  ) throws -> Value {
+    try endpoint.prepareDirectory()
+    let node = try socketNode(endpoint.socket.path)
+    guard node.st_mode & mode_t(S_IFMT) == mode_t(S_IFSOCK), node.st_uid == getuid(),
+      node.st_mode & mode_t(0o777) == mode_t(0o600)
+    else { throw SocketError.unsafeEndpoint }
+    let handle = try newSocket()
+    let result = withUnixAddress(endpoint) { Darwin.connect(handle.fileDescriptor, $0, $1) }
+    if result != 0 {
+      guard errno == EINPROGRESS else {
+        throw SocketError.system(operation: "connect", code: errno)
+      }
+      let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+      try waitForSocket(
+        handle: handle, cancellation: cancellation, events: Int16(POLLOUT), deadline: deadline)
+      var code: Int32 = 0
+      var size = socklen_t(MemoryLayout.size(ofValue: code))
+      guard getsockopt(handle.fileDescriptor, SOL_SOCKET, SO_ERROR, &code, &size) == 0 else {
+        throw SocketError.system(operation: "getsockopt", code: errno)
+      }
+      guard code == 0 else { throw SocketError.system(operation: "connect", code: code) }
+    }
+    let channel = try SocketChannel(handle: handle, cancellation: cancellation)
+    let outcome = Result { try body(channel) }
+    try channel.close()
+    return try outcome.get()
   }
 }
 

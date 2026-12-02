@@ -75,7 +75,7 @@ interface-first, failing-test-first development (`AGENTS.md`).
   - Add concurrent-caller and client-disconnect tests.
   - `VERIFY_CMD`: `swift format lint --strict --recursive Package.swift Sources tests/SwiftLSPTests && swift test --disable-automatic-resolution --filter "WorkspaceWorkerTests|WorkerCommandTests"`
 
-- [ ] **Runtime directory selection, automatic acquisition, and stale recovery**
+- [x] **Runtime directory selection, automatic acquisition, and stale recovery**
   - Targets: `Sources/SwiftLSP/SessionEndpoint.swift`, `Sources/SwiftLSP/SessionAcquisition.swift`, `Sources/SwiftLSP/SessionSockets.swift`, `Sources/SwiftLSP/SessionClient.swift` (or equivalent), `tests/SwiftLSPTests/`
   - Implement trusted runtime directory selection and client-side session acquisition
     using `SessionAcquisition.withAcquisitionLock`.
