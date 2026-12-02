@@ -6,7 +6,7 @@ package enum PositionError: Error, Equatable {
 }
 
 /// One-based lines and Unicode-scalar columns, including the position after the last scalar.
-package struct SourcePosition: Encodable, Hashable, Sendable {
+package struct SourcePosition: Codable, Hashable, Sendable {
   package let line: Int
   package let column: Int
 
@@ -14,6 +14,13 @@ package struct SourcePosition: Encodable, Hashable, Sendable {
     guard line > 0, column > 0 else { throw PositionError.nonPositiveCoordinate }
     self.line = line
     self.column = column
+  }
+
+  package init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let line = try container.decode(Int.self, forKey: .line)
+    let column = try container.decode(Int.self, forKey: .column)
+    try self.init(line: line, column: column)
   }
 
   package func utf16Coordinates(in text: String) throws -> (line: Int, character: Int) {
@@ -45,5 +52,16 @@ package struct SourcePosition: Encodable, Hashable, Sendable {
     }
     guard line <= lines.count else { throw PositionError.lineOutOfBounds }
     return lines[line - 1]
+  }
+}
+
+/// One-based Unicode-scalar source span.
+package struct SourceRange: Codable, Hashable, Sendable {
+  package let start: SourcePosition
+  package let end: SourcePosition
+
+  package init(start: SourcePosition, end: SourcePosition) {
+    self.start = start
+    self.end = end
   }
 }

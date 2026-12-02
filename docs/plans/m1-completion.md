@@ -52,7 +52,7 @@ Verified baseline at inspection time:
 Each item is one logical change (<= 250 changed lines target, 350 hard limit) following
 interface-first, failing-test-first development (`AGENTS.md`).
 
-- [ ] **Shared workspace/file validation and result payloads**
+- [x] **Shared workspace/file validation and result payloads**
   - Targets: `Sources/SwiftLSP/DocumentArguments.swift`, `Sources/SwiftLSP/WorkerCommand.swift`, `Sources/SwiftLSPCore/CommandOutput.swift`, `Sources/SwiftLSP/NavigationPayloads.swift` (or equivalent), `tests/SwiftLSPTests/`
   - Extract shared workspace/harness validation from `WorkerCommand.swift` and
     `DocumentArguments.swift`, and verify existing directory/regular-file checks.

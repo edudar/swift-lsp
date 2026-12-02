@@ -1,6 +1,9 @@
 import Foundation
+import LanguageServerProtocol
 import SwiftLSPCore
 import Testing
+
+@testable import SwiftLSP
 
 @Test
 func successEncodesPublicCoordinatesAndPartialCoverage() throws {
@@ -58,4 +61,104 @@ func differentWorkspacesHaveDifferentIdentitiesWithinOneHarness() {
   let first = SessionIdentity(canonicalWorkspace: "/workspace/first", harness: .codex)
   let second = SessionIdentity(canonicalWorkspace: "/workspace/second", harness: .codex)
   #expect(first != second)
+}
+
+@Test
+func navigationPayloadsRoundTripThroughJSON() throws {
+  let range = SourceRange(
+    start: try SourcePosition(line: 1, column: 2),
+    end: try SourcePosition(line: 1, column: 5))
+  let definition = DefinitionPayload(locations: [
+    DefinitionLocation(file: "/workspace/Sources/A.swift", range: range)
+  ])
+  let hover = HoverPayload(contents: "func greet()", format: .markdown, range: range)
+  let symbols = SymbolsPayload(
+    file: "/workspace/Sources/A.swift",
+    symbols: [
+      DocumentSymbolItem(
+        name: "greet", kind: "function", detail: "() -> Void",
+        range: range, selectionRange: range)
+    ])
+  let status = StatusPayload(
+    identity: SessionIdentity(canonicalWorkspace: "/workspace", harness: .codex),
+    clientVersion: "1.0.0",
+    sourceKit: SourceKitIdentity(
+      developerDirectory: "/Xcode", executable: "/Xcode/sourcekit-lsp", fingerprint: "abc"),
+    workerPID: 100, sourceKitPID: 200, phase: .ready)
+
+  let encoder = JSONEncoder()
+  let decoder = JSONDecoder()
+  #expect(
+    try decoder.decode(DefinitionPayload.self, from: encoder.encode(definition)) == definition)
+  #expect(try decoder.decode(HoverPayload.self, from: encoder.encode(hover)) == hover)
+  #expect(try decoder.decode(SymbolsPayload.self, from: encoder.encode(symbols)) == symbols)
+  #expect(try decoder.decode(StatusPayload.self, from: encoder.encode(status)) == status)
+}
+
+@Test
+func definitionNormalizationConvertsUTF16PositionsAndLocationLinks() throws {
+  let targetURL = URL(fileURLWithPath: "/workspace/Sources/Target.swift")
+  let text = "let 🌊 = 1\nfunc greet() {}\n"
+  let response = LocationsOrLocationLinksResponse.locationLinks([
+    LocationLink(
+      targetUri: DocumentURI(targetURL),
+      targetRange: Position(line: 1, utf16index: 0)..<Position(line: 1, utf16index: 15),
+      targetSelectionRange: Position(line: 1, utf16index: 5)..<Position(line: 1, utf16index: 10))
+  ])
+  let payload = try NavigationPayloads.definition(from: response) { url in
+    #expect(url.path == targetURL.standardizedFileURL.resolvingSymlinksInPath().path)
+    return text
+  }
+  let expectedRange = SourceRange(
+    start: try SourcePosition(line: 2, column: 6),
+    end: try SourcePosition(line: 2, column: 11))
+  #expect(
+    payload
+      == DefinitionPayload(locations: [
+        DefinitionLocation(
+          file: targetURL.standardizedFileURL.resolvingSymlinksInPath().path, range: expectedRange)
+      ]))
+}
+
+@Test
+func hoverNormalizationHandlesMarkupAndNonBMPColumns() throws {
+  let text = "let 🌊name = 1\n"
+  let response = HoverResponse(
+    contents: .markupContent(
+      MarkupContent(kind: .markdown, value: "```swift\nlet 🌊name: Int\n```")),
+    range: Position(line: 0, utf16index: 4)..<Position(line: 0, utf16index: 10))
+  let payload = try NavigationPayloads.hover(from: response, in: text)
+  let expectedRange = SourceRange(
+    start: try SourcePosition(line: 1, column: 5),
+    end: try SourcePosition(line: 1, column: 10))
+  #expect(
+    payload
+      == HoverPayload(
+        contents: "```swift\nlet 🌊name: Int\n```", format: .markdown, range: expectedRange))
+}
+
+@Test
+func symbolsNormalizationMapsHierarchyAndSymbolKinds() throws {
+  let text = "struct Box {\n  let 🌊x: Int\n}\n"
+  let child = DocumentSymbol(
+    name: "🌊x", detail: "Int", kind: .property,
+    range: Position(line: 1, utf16index: 2)..<Position(line: 1, utf16index: 13),
+    selectionRange: Position(line: 1, utf16index: 6)..<Position(line: 1, utf16index: 9))
+  let parent = DocumentSymbol(
+    name: "Box", kind: .struct,
+    range: Position(line: 0, utf16index: 0)..<Position(line: 2, utf16index: 1),
+    selectionRange: Position(line: 0, utf16index: 7)..<Position(line: 0, utf16index: 10),
+    children: [child])
+  let payload = try NavigationPayloads.symbols(
+    from: .documentSymbols([parent]), file: "/workspace/Sources/Box.swift", in: text)
+  #expect(payload.file == "/workspace/Sources/Box.swift")
+  let firstSymbol = try #require(payload.symbols.first)
+  #expect(firstSymbol.kind == "struct")
+  let firstChild = try #require(firstSymbol.children.first)
+  #expect(firstChild.kind == "property")
+  #expect(
+    firstChild.selectionRange
+      == SourceRange(
+        start: try SourcePosition(line: 2, column: 7),
+        end: try SourcePosition(line: 2, column: 9)))
 }

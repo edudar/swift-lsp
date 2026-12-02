@@ -12,29 +12,17 @@ struct WorkerCommand: AsyncParsableCommand {
   @Option var idleSeconds: Int
 
   mutating func run() async throws {
-    guard workspace.hasPrefix("/"), runtimeDirectory.hasPrefix("/"),
-      !workspace.utf8.contains(0), !runtimeDirectory.utf8.contains(0)
-    else {
-      throw ValidationError(
-        "Workspace and runtime directory must be absolute paths without NUL bytes")
+    guard runtimeDirectory.hasPrefix("/"), !runtimeDirectory.utf8.contains(0) else {
+      throw ValidationError("Runtime directory must be an absolute path without NUL bytes")
     }
-    guard let selectedHarness = Harness(rawValue: harness) else {
-      throw ValidationError("Harness must be codex or antigravity")
-    }
+    let identity = try WorkspaceValidation.sessionIdentity(workspace: workspace, harness: harness)
     let maximumIdleSeconds = 86_400
     guard (0...maximumIdleSeconds).contains(idleSeconds) else {
       throw ValidationError("Idle lifetime must be between zero and one day")
     }
-    let project = URL(fileURLWithPath: workspace).standardizedFileURL.resolvingSymlinksInPath()
-    var directory: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: project.path, isDirectory: &directory),
-      directory.boolValue
-    else {
-      throw ValidationError("Workspace must be an existing directory")
-    }
     let executable = try ClientExecutable.current()
     let handshake = SessionHandshake(
-      identity: SessionIdentity(canonicalWorkspace: project.path, harness: selectedHarness),
+      identity: identity,
       clientVersion: executable.signature, sourceKit: try await SourceKitToolchain.resolve())
     let worker = try WorkspaceWorker(
       runtimeDirectory: URL(fileURLWithPath: runtimeDirectory), handshake: handshake,
