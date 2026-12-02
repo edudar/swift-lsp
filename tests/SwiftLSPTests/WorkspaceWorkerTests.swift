@@ -268,3 +268,107 @@ func workspaceWorkerRequestRoundTripAndSourceValidation() async throws {
     file: source.path, inWorkspace: handshake.identity.canonicalWorkspace)
   #expect(resolvedAbsolute == source.standardizedFileURL.resolvingSymlinksInPath())
 }
+
+@Test
+func workspaceWorkerServesConcurrentClientsWhileAnotherClientIsIdle() async throws {
+  try await withRunningWorker { worker, ready in
+    let connected = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    let idleClient = Task {
+      defer { connected.continuation.finish() }
+      return try await SessionSockets.withConnection(endpoint: worker.endpoint) { channel in
+        connected.continuation.yield(())
+        release.wait()
+        try channel.writeFrame(
+          JSONEncoder().encode(WorkerRequest(handshake: worker.handshake, operation: .status)))
+        return try JSONDecoder().decode(WorkerReply.self, from: channel.readFrame())
+      }
+    }
+    defer { release.signal() }
+    var connectedEvents = connected.stream.makeAsyncIterator()
+    guard await connectedEvents.next() != nil else {
+      _ = try await idleClient.value
+      Issue.record("Idle client did not connect")
+      return
+    }
+    let concurrentReply = try await control(worker, operation: .status)
+    #expect(concurrentReply.error == nil)
+    #expect(concurrentReply.status.sourceKitPID == ready.sourceKitPID)
+
+    release.signal()
+    let idleReply = try await idleClient.value
+    #expect(idleReply.error == nil)
+    #expect(idleReply.status.sourceKitPID == ready.sourceKitPID)
+  }
+}
+
+@Test
+func workspaceWorkerHandlesConcurrentNavigationAndClientDisconnect() async throws {
+  try await withRunningWorker { worker, ready in
+    let workspace = URL(fileURLWithPath: worker.handshake.identity.canonicalWorkspace)
+    let source = try writeSwiftPackageFixture(
+      at: workspace,
+      sourceContents: """
+        /// Returns a greeting.
+        func greeting() -> String { "hello" }
+
+        let message = greeting()
+        """)
+    let callPosition = try SourcePosition(line: 4, column: 15)
+
+    // Send a request and immediately close the client socket before reading any reply.
+    try await SessionSockets.withConnection(endpoint: worker.endpoint) { channel in
+      try channel.writeFrame(
+        JSONEncoder().encode(
+          WorkerRequest(
+            handshake: worker.handshake, operation: .definition,
+            query: WorkerDocumentQuery(file: source.path, position: callPosition))))
+    }
+
+    let concurrentCount = 4
+    try await withThrowingTaskGroup(of: Void.self) { group in
+      for index in 0..<concurrentCount {
+        group.addTask {
+          switch index % 3 {
+          case 0:
+            let reply = try await control(
+              worker, operation: .definition,
+              query: WorkerDocumentQuery(
+                file: "Sources/Fixture/Source.swift", position: callPosition))
+            #expect(reply.error == nil)
+            guard case .definition(let payload) = reply.result else {
+              Issue.record("Expected definition payload")
+              return
+            }
+            #expect(!payload.locations.isEmpty)
+          case 1:
+            let reply = try await control(
+              worker, operation: .hover,
+              query: WorkerDocumentQuery(file: source.path, position: callPosition))
+            #expect(reply.error == nil)
+            guard case .hover(let payload) = reply.result else {
+              Issue.record("Expected hover payload")
+              return
+            }
+            #expect(payload.contents?.contains("greeting") == true)
+          default:
+            let reply = try await control(
+              worker, operation: .symbols,
+              query: WorkerDocumentQuery(file: "Sources/Fixture/Source.swift"))
+            #expect(reply.error == nil)
+            guard case .symbols(let payload) = reply.result else {
+              Issue.record("Expected symbols payload")
+              return
+            }
+            #expect(payload.symbols.map(\.name).contains { $0.contains("greeting") })
+          }
+        }
+      }
+      try await group.waitForAll()
+    }
+
+    let healthy = try await control(worker, operation: .status)
+    #expect(healthy.error == nil)
+    #expect(healthy.status.sourceKitPID == ready.sourceKitPID)
+  }
+}

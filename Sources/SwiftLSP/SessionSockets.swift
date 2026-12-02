@@ -14,6 +14,30 @@ enum SessionSockets {
     }
   }
 
+  /// Opens a scoped listener for async accept loops, closing and unlinking on exit.
+  static func withAsyncListener<Value: Sendable>(
+    endpoint: SessionEndpoint,
+    body: @escaping @Sendable (SessionListener) async throws -> Value
+  ) async throws -> Value {
+    let cancellation = SocketCancellation()
+    return try await withTaskCancellationHandler {
+      try Task.checkCancellation()
+      let listener = try await withSocketIO { _ in
+        try SessionListener(endpoint: endpoint, cancellation: cancellation)
+      }
+      do {
+        let value = try await body(listener)
+        try listener.close()
+        return value
+      } catch {
+        do { try listener.close() } catch {}
+        throw error
+      }
+    } onCancel: {
+      cancellation.cancel()
+    }
+  }
+
   static func withConnection<Value: Sendable>(
     endpoint: SessionEndpoint, body: @escaping @Sendable (SocketChannel) throws -> Value
   ) async throws -> Value {
@@ -87,7 +111,7 @@ final class SessionListener: Sendable {
     while true {
       try waitForSocket(
         handle: handle, cancellation: cancellation, events: Int16(POLLIN), deadline: deadline)
-      let descriptor = accept(handle.fileDescriptor, nil, nil)
+      let descriptor = Darwin.accept(handle.fileDescriptor, nil, nil)
       if descriptor >= 0 {
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         let channel = try SocketChannel(handle: handle, cancellation: cancellation)
@@ -97,6 +121,36 @@ final class SessionListener: Sendable {
       }
       if errno != EINTR, errno != EAGAIN {
         throw SocketError.system(operation: "accept", code: errno)
+      }
+    }
+  }
+
+  /// Accepts one client connection asynchronously, returning a channel with its own cancellation.
+  func accept(
+    timeout: Duration = .seconds(30),
+    cancellation acceptCancellation: SocketCancellation? = nil
+  ) async throws -> SocketChannel {
+    let additionalCancellations = [self.cancellation, acceptCancellation].compactMap(\.self)
+    return try await withSocketIO { ioCancellation in
+      let deadline = ContinuousClock.now.advanced(by: timeout)
+      while true {
+        try waitForSocket(
+          handle: self.handle, cancellation: ioCancellation,
+          additionalCancellations: additionalCancellations,
+          events: Int16(POLLIN), deadline: deadline)
+        let descriptor = Darwin.accept(self.handle.fileDescriptor, nil, nil)
+        if descriptor >= 0 {
+          let clientHandle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+          do {
+            return try SocketChannel(handle: clientHandle, cancellation: SocketCancellation())
+          } catch {
+            do { try clientHandle.close() } catch {}
+            throw error
+          }
+        }
+        if ![EINTR, EAGAIN, ECONNABORTED, ECONNRESET].contains(errno) {
+          throw SocketError.system(operation: "accept", code: errno)
+        }
       }
     }
   }

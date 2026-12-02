@@ -68,7 +68,7 @@ interface-first, failing-test-first development (`AGENTS.md`).
     `symbols` requests against `SourceKitSession`.
   - `VERIFY_CMD`: `swift format lint --strict --recursive Package.swift Sources tests/SwiftLSPTests && swift test --disable-automatic-resolution --filter "WorkspaceWorkerTests"`
 
-- [ ] **Concurrent worker client handling and per-request cancellation**
+- [x] **Concurrent worker client handling and per-request cancellation**
   - Targets: `Sources/SwiftLSP/WorkspaceWorker.swift`, `Sources/SwiftLSP/SessionSockets.swift`, `tests/SwiftLSPTests/WorkspaceWorkerTests.swift`
   - Decouple socket accept from request execution in `WorkspaceWorker.run` while
     serializing document synchronization and isolating per-request cancellation.

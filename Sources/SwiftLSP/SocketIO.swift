@@ -45,10 +45,12 @@ func configureSocket(_ handle: FileHandle) throws {
 
 func waitForSocket(
   handle: FileHandle, cancellation: SocketCancellation,
+  additionalCancellations: [SocketCancellation] = [],
   events: Int16, deadline: ContinuousClock.Instant
 ) throws {
   while true {
     try cancellation.check()
+    for extra in additionalCancellations { try extra.check() }
     let remaining = ContinuousClock.now.duration(to: deadline)
     guard remaining > .zero else { throw SocketError.timedOut }
     let cancellationPollMilliseconds: Int32 = 100

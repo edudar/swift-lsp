@@ -1,10 +1,8 @@
 import ArgumentParser
 import Darwin
-import Dispatch
 import Foundation
 import LanguageServerProtocol
 import SwiftLSPCore
-import Synchronization
 
 enum WorkerConfigurationError: Error { case invalidIdleTimeout }
 
@@ -29,27 +27,10 @@ struct WorkspaceWorker: Sendable {
         handshake: handshake, workerPID: getpid(), sourceKitPID: session.processIdentifier,
         phase: .ready)
       do {
-        try await SessionSockets.withListener(endpoint: endpoint) { listener in
+        try await SessionSockets.withAsyncListener(endpoint: endpoint) { listener in
           try onReady(status)
-          var lastActivity = ContinuousClock.now
-          while true {
-            let remaining = idleTimeout - lastActivity.duration(to: .now)
-            guard remaining > .zero else { return }
-            do {
-              let outcome = try listener.withClient(timeout: remaining) {
-                try serve($0, status: status, session: session, documents: documents)
-              }
-              switch outcome {
-              case .stop: return
-              case .handled: lastActivity = .now
-              case .rejected: continue
-              }
-            } catch SocketError.timedOut {
-              continue
-            } catch SocketError.unsafePeer {
-              continue
-            }
-          }
+          try await serveClients(
+            listener: listener, status: status, session: session, documents: documents)
         }
         await documents.closeAll()
       } catch {
@@ -59,23 +40,108 @@ struct WorkspaceWorker: Sendable {
     }
   }
 
-  private enum ClientOutcome { case handled, rejected, stop }
+  private static let maximumConcurrentClients = 32
+
+  private static func isTransientAcceptError(operation: String, code: Int32) -> Bool {
+    ["setsockopt", "getpeereid", "accept"].contains(operation)
+      && [EINVAL, ECONNRESET, ENOTCONN, EPIPE, ECONNABORTED].contains(code)
+  }
+
+  private enum ClientOutcome: Sendable { case handled, rejected, stop }
+
+  private enum WorkerEvent: Sendable {
+    case accepted(SocketChannel)
+    case acceptIdle
+    case clientFinished(ClientOutcome)
+  }
+
+  private func serveClients(
+    listener: SessionListener, status: WorkerStatus,
+    session: SourceKitSession, documents: DocumentStore
+  ) async throws {
+    try await withThrowingTaskGroup(of: WorkerEvent.self) { group in
+      let acceptCancellation = SocketCancellation()
+      var activeClients = 0
+      var acceptInFlight = false
+      var stopping = false
+      var lastActivity = ContinuousClock.now
+
+      func scheduleAcceptIfNeeded() -> Bool {
+        guard !stopping, !acceptInFlight, activeClients < Self.maximumConcurrentClients else {
+          return true
+        }
+        let timeout: Duration
+        if activeClients == 0 {
+          let remaining = idleTimeout - lastActivity.duration(to: .now)
+          guard remaining > .zero else { return false }
+          timeout = remaining
+        } else {
+          timeout = idleTimeout > .zero ? idleTimeout : .seconds(1)
+        }
+        acceptInFlight = true
+        group.addTask {
+          do {
+            let channel = try await listener.accept(
+              timeout: timeout, cancellation: acceptCancellation)
+            return .accepted(channel)
+          } catch SocketError.timedOut, SocketError.unsafePeer, SocketError.peerClosed {
+            return .acceptIdle
+          } catch SocketError.system(let operation, let code)
+            where Self.isTransientAcceptError(operation: operation, code: code)
+          {
+            return .acceptIdle
+          } catch is CancellationError {
+            try Task.checkCancellation()
+            return .acceptIdle
+          }
+        }
+        return true
+      }
+
+      guard scheduleAcceptIfNeeded() else { return }
+      while let event = try await group.next() {
+        try Task.checkCancellation()
+        switch event {
+        case .accepted(let channel):
+          acceptInFlight = false
+          lastActivity = .now
+          activeClients += 1
+          group.addTask {
+            let outcome = await serve(
+              channel, status: status, session: session, documents: documents)
+            return .clientFinished(outcome)
+          }
+        case .acceptIdle:
+          acceptInFlight = false
+        case .clientFinished(let outcome):
+          activeClients -= 1
+          if outcome == .stop {
+            stopping = true
+            acceptCancellation.cancel()
+          }
+          if outcome != .rejected { lastActivity = .now }
+        }
+        if !scheduleAcceptIfNeeded() && activeClients == 0 && !acceptInFlight { break }
+      }
+    }
+  }
 
   private func serve(
     _ channel: SocketChannel, status: WorkerStatus,
     session: SourceKitSession, documents: DocumentStore
-  ) throws -> ClientOutcome {
+  ) async -> ClientOutcome {
+    defer { do { try channel.close() } catch {} }
     do {
-      let bytes = try channel.readFrame()
+      let bytes = try await channel.perform { try $0.readFrame() }
       let request: WorkerRequest
       do {
         request = try JSONDecoder().decode(WorkerRequest.self, from: bytes)
       } catch is DecodingError {
-        try reply(channel, status: status, error: .invalidRequest)
+        try await reply(channel, status: status, error: .invalidRequest)
         return .rejected
       }
       do { try handshake.validate(peer: request.handshake) } catch is SessionMismatch {
-        try reply(channel, status: status, error: .incompatible)
+        try await reply(channel, status: status, error: .incompatible)
         return .rejected
       }
       switch request.operation {
@@ -83,23 +149,23 @@ struct WorkspaceWorker: Sendable {
         let stopping = WorkerStatus(
           handshake: handshake, workerPID: status.workerPID, sourceKitPID: status.sourceKitPID,
           phase: .stopping)
-        try reply(channel, status: stopping)
+        try await reply(channel, status: stopping)
         return .stop
       case .status:
-        try reply(channel, status: status)
+        try await reply(channel, status: status)
         return .handled
       case .definition, .hover, .symbols:
-        return try handleNavigation(
+        return try await handleNavigation(
           channel, status: status, operation: request.operation, query: request.query,
           session: session, documents: documents)
       }
-    } catch SocketError.peerClosed {
+    } catch is CancellationError {
       return .rejected
-    } catch SocketError.invalidFrame {
-      return .rejected
-    } catch SocketError.timedOut {
+    } catch SocketError.peerClosed, SocketError.invalidFrame, SocketError.timedOut {
       return .rejected
     } catch SocketError.system(_, let code) where [EPIPE, ECONNRESET, ENOTCONN].contains(code) {
+      return .rejected
+    } catch {
       return .rejected
     }
   }
@@ -108,9 +174,9 @@ struct WorkspaceWorker: Sendable {
     _ channel: SocketChannel, status: WorkerStatus,
     operation: WorkerOperation, query: WorkerDocumentQuery?,
     session: SourceKitSession, documents: DocumentStore
-  ) throws -> ClientOutcome {
+  ) async throws -> ClientOutcome {
     guard let query else {
-      try reply(channel, status: status, error: .invalidRequest, message: "Missing query")
+      try await reply(channel, status: status, error: .invalidRequest, message: "Missing query")
       return .rejected
     }
     let sourceURL: URL
@@ -118,24 +184,46 @@ struct WorkspaceWorker: Sendable {
       sourceURL = try WorkspaceValidation.sourceFile(
         file: query.file, inWorkspace: handshake.identity.canonicalWorkspace)
     } catch let error as ValidationError {
-      try reply(channel, status: status, error: .invalidRequest, message: error.message)
+      try await reply(channel, status: status, error: .invalidRequest, message: error.message)
       return .rejected
     }
     do {
-      let result = try awaitResult {
-        try await Self.navigate(
-          operation: operation, sourceURL: sourceURL, position: query.position,
-          session: session, documents: documents)
-      }
-      try reply(channel, status: status, result: result)
+      let result = try await navigateWhileConnected(
+        channel: channel, operation: operation, sourceURL: sourceURL, position: query.position,
+        session: session, documents: documents)
+      try await reply(channel, status: status, result: result)
       return .handled
     } catch let error as ValidationError {
-      try reply(channel, status: status, error: .invalidRequest, message: error.message)
+      try await reply(channel, status: status, error: .invalidRequest, message: error.message)
+      return .rejected
+    } catch is CancellationError, SocketError.peerClosed {
       return .rejected
     } catch {
-      try reply(
+      try await reply(
         channel, status: status, error: .serverFailure, message: String(describing: error))
       return .handled
+    }
+  }
+
+  private func navigateWhileConnected(
+    channel: SocketChannel, operation: WorkerOperation, sourceURL: URL,
+    position: SourcePosition?, session: SourceKitSession, documents: DocumentStore
+  ) async throws -> WorkerResult {
+    try await withThrowingTaskGroup(of: WorkerResult?.self) { group in
+      group.addTask {
+        try await Self.navigate(
+          operation: operation, sourceURL: sourceURL, position: position,
+          session: session, documents: documents)
+      }
+      group.addTask {
+        try await channel.waitForDisconnect()
+        throw SocketError.peerClosed
+      }
+      defer { group.cancelAll() }
+      while let outcome = try await group.next() {
+        if let result = outcome { return result }
+      }
+      throw CancellationError()
     }
   }
 
@@ -184,33 +272,12 @@ struct WorkspaceWorker: Sendable {
     }
   }
 
-  /// Bridges a synchronous socket-worker thread (off the cooperative pool) to async LSP work.
-  private func awaitResult<Value: Sendable>(
-    _ operation: @escaping @Sendable () async throws -> Value
-  ) throws -> Value {
-    let semaphore = DispatchSemaphore(value: 0)
-    let outcome = Mutex<Result<Value, any Error>?>(nil)
-    Task {
-      let result: Result<Value, any Error>
-      do {
-        result = .success(try await operation())
-      } catch {
-        result = .failure(error)
-      }
-      outcome.withLock { $0 = result }
-      semaphore.signal()
-    }
-    semaphore.wait()
-    guard let result = outcome.withLock({ $0 }) else { throw CancellationError() }
-    return try result.get()
-  }
-
   private func reply(
     _ channel: SocketChannel, status: WorkerStatus,
     result: WorkerResult? = nil, error: WorkerFailure? = nil, message: String? = nil
-  ) throws {
-    try channel.writeFrame(
-      JSONEncoder().encode(
-        WorkerReply(status: status, result: result, error: error, message: message)))
+  ) async throws {
+    let payload = try JSONEncoder().encode(
+      WorkerReply(status: status, result: result, error: error, message: message))
+    try await channel.perform { try $0.writeFrame(payload) }
   }
 }
