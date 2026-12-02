@@ -1,6 +1,7 @@
 # Swift LSP
 
-Status: M0 complete. M1 in progress: Swift package and dependency foundation ready for review.
+Status: M0 complete. M1 implementation complete (106 Swift tests, CLI + worker + plugin
+packaging); M2 and M3 remaining.
 
 ## 1. Purpose
 
@@ -160,12 +161,14 @@ Argument Parser, Tools Protocols, and Subprocess are selected, with version pins
 compatible harness/server versions still open. M1 has started with the root Swift
 package, exact direct dependency pins, and a typed transport/subprocess integration
 test. Debug/release builds pass on the local Swift 6.4.2 compiler; the declared Swift
-6.2 series and older-OS runtime matrix are verified in CI with the versions below. Navigation and
-session workers are not implemented. Core contracts, command arguments, and session
-endpoint/acquisition and request boundaries now have 42 passing Swift tests including the dependency
-round trip. Existing tests and fixtures can
-inform release acceptance tests; prototype code is reused only after an explicit
-architecture decision. M2 indexed navigation has not started.
+6.2 series and older-OS runtime matrix are verified in CI with the versions below.
+M1 now delivers the public `swift-lsp` CLI (`definition`, `hover`, `symbols`, `status`,
+and `stop`), automatic worker acquisition, concurrent socket dispatch, and
+`scripts/package-plugin.sh` to stage the verified arm64 binary into
+`plugins/swift-lsp/bin/swift-lsp` for both Codex and Antigravity (`0.1.0`), with 106
+Swift tests. Existing tests and fixtures can inform release acceptance tests; prototype
+code is reused only after an explicit architecture decision. M2 indexed navigation and
+M3 clean-install harness qualification have not started.
 
 See [prototype reproduction](DEVELOPMENT.md) and the milestone plan for evidence,
 release design gates, and remaining work.

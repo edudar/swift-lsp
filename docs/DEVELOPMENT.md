@@ -40,9 +40,11 @@ GitHub Actions has now verified Swift 6.2.3 on macOS 15/26 and Swift 6.4.2 on
 macOS 27, including real SourceKit navigation. See the recorded CI results below.
 Swift 6.2.0 and Xcode 26.0.1 are not a verified build baseline.
 
-The release CLI currently provides help/version only. Navigation commands, reusable
-sessions, signed packaging, and harness smoke checks remain
-later M1 changes. The plugin package below still contains the M0 Python prototype.
+The release CLI provides `definition`, `hover`, `symbols`, `status`, `stop`, and the
+hidden `_worker` entrypoint, backed by automatic worker acquisition and concurrent
+socket dispatch. Run `scripts/package-plugin.sh` to build, verify (`arm64`, `minos 15.0`),
+and stage the release binary into `plugins/swift-lsp/bin/swift-lsp` (gitignored).
+Signed packaging and clean-install harness smoke checks remain M3 work.
 
 ### Release contract foundation
 
@@ -62,11 +64,10 @@ Foundation, Argument Parser, or LSP modules. The CLI target depends on this core
   occurs at the future I/O boundary; compatibility with a toolchain/worker version is
   a separate check before reuse. The identity type does not start a process.
 
-The Swift suite now has 75 tests, including the dependency round trip. Contract stubs
-were observed failing before implementation. Root CLI parsing/execution still exposes
-help/version only; operation-specific payloads, dispatch, socket workers, and lifecycle
-handling are subsequent changes. The native result schema is not the M0 raw-LSP schema.
-Generated SwiftPM workspace/user state is ignored rather than committed.
+The Swift suite now has 106 tests, including real SourceKit-LSP navigation, worker
+acquisition, concurrent socket dispatch, and CLI contract coverage. Generated SwiftPM
+workspace/user state and staged plugin binaries (`plugins/swift-lsp/bin/`) are ignored
+rather than committed.
 
 ## M0 reproduction
 
@@ -75,9 +76,11 @@ no compiled Swift intermediary, MCP server, or persistent background service.
 
 ## Layout
 
-- `plugins/swift-lsp/`: shared plugin package; root Antigravity manifest and Codex overlay.
-- `plugins/swift-lsp/skills/swift-definition/`: skill instructions and the canonical
-  `scripts/definition.py` client. Installs copy this package without repository links.
+- `plugins/swift-lsp/`: shared plugin package; root Antigravity manifest (`0.1.0`) and
+  Codex overlay (`0.1.0`), with `bin/swift-lsp` populated by `scripts/package-plugin.sh`.
+- `plugins/swift-lsp/skills/swift-definition/`: skill instructions for the bundled
+  `swift-lsp` binary, plus `scripts/definition.py` retained for M0 test evidence.
+  Installs copy this package without repository links.
 - `.agents/plugins/marketplace.json`: local Codex marketplace catalog.
 - `fixtures/navigation/`: a small SwiftPM workspace for manual harness trials.
 - `tests/`: real-server navigation and deterministic protocol tests.

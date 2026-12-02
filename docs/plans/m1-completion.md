@@ -92,7 +92,7 @@ interface-first, failing-test-first development (`AGENTS.md`).
     diagnostics on stderr.
   - `VERIFY_CMD`: `swift format lint --strict --recursive Package.swift Sources tests/SwiftLSPTests && swift test --disable-automatic-resolution`
 
-- [ ] **Plugin binary bundling, packaging, and skill update**
+- [x] **Plugin binary bundling, packaging, and skill update**
   - Targets: `scripts/`, `plugins/swift-lsp/plugin.json`, `plugins/swift-lsp/.codex-plugin/plugin.json`, `plugins/swift-lsp/skills/swift-definition/SKILL.md`, `docs/PLAN.md`, `docs/DEVELOPMENT.md`, `README.md`
   - Add release packaging scripts to bundle the built arm64 `swift-lsp` binary into
     `plugins/swift-lsp/` for both Antigravity and Codex (D9).

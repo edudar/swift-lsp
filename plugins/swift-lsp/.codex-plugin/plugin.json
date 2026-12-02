@@ -1,6 +1,6 @@
 {
   "name": "swift-lsp",
-  "version": "0.0.5",
-  "description": "Experimental read-only Swift definitions, hover, and file symbols using SourceKit-LSP.",
+  "version": "0.1.0",
+  "description": "Read-only Swift definitions, hover, and file symbols using SourceKit-LSP.",
   "skills": "./skills/"
 }

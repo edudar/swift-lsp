@@ -9,10 +9,12 @@ M0 confirmed that installed plugins can invoke SourceKit-LSP through a shared cl
 The current Python package is the feasibility prototype and its test evidence.
 The release client will be implemented in Swift.
 
-M1 builds the Swift release foundation: distribution and dependency decisions, supported
-versions, a stable command contract, production lifecycle handling, and installable
-plugins. The Swift package foundation now builds and exposes help/version commands;
-Swift navigation and reusable sessions are not implemented yet.
+M1 builds the Swift release implementation: distribution and dependency decisions,
+supported versions, a stable command contract, production lifecycle handling, and
+installable plugins. The Swift package now provides the `swift-lsp` CLI (`definition`,
+`hover`, `symbols`, `status`, and `stop`), persistent per-workspace/per-harness
+SourceKit-LSP sessions, and plugin binary packaging (`scripts/package-plugin.sh`). M2
+(indexed navigation) and M3 (clean-install harness qualification) remain ahead.
 
 SourceKit system services required normally approved execution outside the harness's
 shell sandbox in the trials. That permission workflow remains a release requirement.
